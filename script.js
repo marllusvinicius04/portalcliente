@@ -19,12 +19,9 @@ async function requestMAX(url, request) {
 }
 
 ;
-(()=>{
 
-'use strict';
-// Opcional: fixe aqui a URL /exec da sua implantação. O login também aceita a URL.
 
-const $ = id => document.getElementById('design-'+id);
+const $ = id => document.getElementById(id);
 const clone = value => JSON.parse(JSON.stringify(value));
 const node = (tag,text,className) => {
   const element = document.createElement(tag);
@@ -55,10 +52,10 @@ function endpoint(value) {
     return url.origin === 'https://script.google.com' && /^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname) && !url.search && !url.hash;
   } catch { return false; }
 }
-let accessKey = '';
+let apiURL = '', accessKey = '', session = null;
 async function api(action,fields={}) {
   const request = JSON.parse(JSON.stringify({action,key:accessKey,...fields}));
-  const body = await requestMAX(APPS_SCRIPT_URL,request);
+  const body = await requestMAX(apiURL,request);
   if (!body.ok) throw Object.assign(new Error(body.error || 'Operação recusada.'),{code:body.code});
   return body.data;
 }
@@ -89,528 +86,50 @@ async function copyText(value) {
     if (!copied) throw new Error('Não foi possível copiar. Selecione o texto manualmente.');
   }
 }
-const fonts=['Inter','DM Sans','Montserrat','Poppins','Oswald','Barlow Condensed','Playfair Display','Cormorant Garamond','Archivo Black','Georgia','Arial','Courier New','Verdana','Trebuchet MS'];
-const modes={design:'Conteúdos',image:'Imagens',document:'Documentos',template:'Pré-designs'};
-const slots=['Cor principal','Cor secundária','Cor de destaque','Cor de base'];
-const defaultKit={colors:['#a51f35','#263746','#e5a648','#f5f3ed'],heading:'Archivo Black',body:'Inter',logo:'',notes:''};
-const shapeNames={rect:'Retângulo',round:'Cartão',ellipse:'Elipse',triangle:'Triângulo',star:'Estrela',line:'Linha',arrow:'Seta',hex:'Hexágono',gradient:'Degradê',glow:'Blur colorido',softShadow:'Sombra suave',ring:'Anel',burst:'Selo',diamond:'Losango'};
-let records=[], approvals=[], view='home', folder=null, art=null, doc=null, selected='', dirty=false, locked=false;
-let history=[], future=[], drawing=null, renderPending=false, images=new Map(), generation=0;
-const duotoneCache=new Map();
-let draggedLayer='';
-const canvas=$('canvas'), ctx=canvas.getContext('2d');
-const get=(id,kind)=>records.find(item=>item.id===id && (!kind || item.kind===kind));
-const byKind=kind=>records.filter(item=>item.kind===kind);
-const companyOf=item=>get(item.company,'company');
-const artItems=()=>byKind('art').filter(item=>item.parent===folder?.id);
-let extraSelection=[];
-const currentLayer=()=>doc?.layers.find(layer=>layer.id===selected);
-const selection=()=>doc?.layers.filter(item=>item.id===selected || extraSelection.includes(item.id)) || [];
-function selectItems(items){
-  selected=items.at(-1)?.id || '';
-  extraSelection=items.slice(0,-1).map(item=>item.id);
-}
-function selectLayer(item,add=false,preserve=false){
-  if(!item){selectItems([]);return;}
-  const items=selection(), members=item.group?doc.layers.filter(layer=>layer.group===item.group&&!layer.hidden):[item];
-  const ids=new Set(members.map(layer=>layer.id));
-  if(add)selectItems(members.every(layer=>items.includes(layer))?items.filter(layer=>!ids.has(layer.id)):
-    [...items.filter(layer=>!ids.has(layer.id)),...members]);
-  else if(!preserve || !items.includes(item))selectItems(members);
-}
-const editableSelection=()=>selection().filter(item=>!item.locked);
-function groupSelected(split=false){
-  const items=selection();
-  if(!items.length || items.some(item=>item.locked) || (!split&&items.length<2))return;
-  const groups=new Set(items.map(item=>item.group).filter(Boolean));
-  const targets=doc.layers.filter(item=>items.includes(item)||groups.has(item.group));
-  if(targets.some(item=>item.locked))return;
-  change(()=>{
-    const id=split?'':uid();
-    targets.forEach(item=>{item.group=id;});
-  });
-}
-function duplicateSelection(){
-  const items=selection();if(!items.length)return;
-  change(()=>{
-    const groups=new Map();
-    const copies=items.map(item=>{
-      if(item.group&&!groups.has(item.group))groups.set(item.group,uid());
-      return {...clone(item),id:uid(),group:groups.get(item.group)||'',x:item.x+24,y:item.y+24,locked:false};
-    });
-    doc.layers.push(...copies);selectItems(copies);
-  });
-}
-function deleteSelection(){
-  const items=editableSelection();
-  if(!items.length){if(selection().length)msg('studioStatus','Destrave a camada para excluir.');return;}
-  change(()=>{doc.layers=doc.layers.filter(item=>!items.includes(item));selectItems([]);});
-}
-function bounds(item){
-  const r=item.rotation*Math.PI/180,c=Math.abs(Math.cos(r)),s=Math.abs(Math.sin(r));
-  const x=item.x+item.w/2,y=item.y+item.h/2,w=item.w*c+item.h*s,h=item.w*s+item.h*c;
-  return {left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2};
-}
-function alignSelection(side){
-  const items=editableSelection();if(!items.length)return;
-  const boxes=items.map(bounds);
-  const edges={left:Math.min(...boxes.map(b=>b.left)),right:Math.max(...boxes.map(b=>b.right)),top:Math.min(...boxes.map(b=>b.top)),bottom:Math.max(...boxes.map(b=>b.bottom))};
-  if(items.length===1)Object.assign(edges,{left:0,right:doc.width,top:0,bottom:doc.height});
-  change(()=>items.forEach((item,i)=>{
-    const box=boxes[i];
-    if(side==='center')item.x+=(edges.left+edges.right-box.left-box.right)/2;
-    else if(side==='middle')item.y+=(edges.top+edges.bottom-box.top-box.bottom)/2;
-    else if(side==='left'||side==='right')item.x+=edges[side]-box[side];
-    else item.y+=edges[side]-box[side];
-  }));
-}
-function centerSelection(){
-  const items=editableSelection();
-  if(!items.length)return;
-  const reference=items.length>1?currentLayer():null;
-  const fixed=reference?bounds(reference):{left:0,right:doc.width,top:0,bottom:doc.height};
-  change(()=>items.forEach(item=>{
-    if(item===reference)return;
-    const box=bounds(item);
-    item.x+=(fixed.left+fixed.right-box.left-box.right)/2;
-    item.y+=(fixed.top+fixed.bottom-box.top-box.bottom)/2;
-  }));
-}
-function fontGallery(item){
-  const grid=node('div',null,'font-grid');
-  for(const font of fonts){
-    const choice=button('',()=>{
-      change(()=>{item.font=font;item.fontRole='';});$('formDialog').close();
-    },'font-tile');
-    const preview=node('strong','Aa 123');preview.style.fontFamily=font;
-    choice.append(preview,node('small',font));grid.append(choice);
+function setupLogin(role,enter,exit) {
+  const prefix = 'max-portal:'+role+':', urlBox = $('url'), keyBox = $('key');
+  urlBox.value = APPS_SCRIPT_URL || storage(prefix+'url');
+  $('urlField').hidden=!!APPS_SCRIPT_URL;
+  const keyName = url => prefix+'key:'+url;
+  let busy = false;
+  async function connect(key,remember,restoring=false) {
+    if (busy) return;
+    apiURL=(APPS_SCRIPT_URL || urlBox.value).trim(); accessKey=key;
+    if (!endpoint(apiURL) || !accessKey) { msg('loginStatus','Informe a URL /exec e a chave de acesso.'); return; }
+    busy=true; $('enter').disabled=true; keyBox.disabled=true; urlBox.disabled=true;
+    msg('loginStatus',restoring?'Restaurando acesso…':'Conectando…',true);
+    try {
+      const result=await api('session');
+      if (result.role !== role) throw Object.assign(new Error(role === 'admin'?'Use a chave administrativa no editor.':'Use a chave da sua empresa no portal.'),{code:'AUTH'});
+      session=result;
+      await enter();
+      storage(prefix+'url',apiURL);
+      const stored=storage(keyName(apiURL),remember?accessKey:'');
+      $('login').hidden=true; $('app').hidden=false; $('logout').hidden=false; keyBox.value='';
+      msg('loginStatus','');
+      if (remember && !stored) msg('appStatus','O navegador impediu salvar o acesso.');
+    } catch (error) {
+      if (restoring && error.code === 'AUTH') { storage(keyName(apiURL),''); $('remember').checked=false; }
+      else if (restoring) keyBox.value=key;
+      session=null; accessKey=''; msg('loginStatus',error.message);
+    } finally { busy=false; $('enter').disabled=false; keyBox.disabled=false; urlBox.disabled=false; }
   }
-  dialog('Prévia das fontes',[grid]);
-}
-function editCanvasText(item){
-  if(!item||item.type!=='text'||item.locked||locked)return;
-  const field=$('inlineText'),scale=canvas.clientWidth/doc.width;
-  const place=()=>{
-    Object.assign(field.style,{left:item.x*scale+'px',top:item.y*scale+'px',width:item.w*scale+'px',height:item.h*scale+'px',
-      fontFamily:fontFor(item),fontSize:item.size*scale+'px',lineHeight:item.lineHeight,fontWeight:item.bold?'700':'400',
-      fontStyle:item.italic?'italic':'normal',textAlign:item.align,letterSpacing:item.letterSpacing*scale+'px',color:layerColor(item),
-      transform:'rotate('+item.rotation+'deg)'});
+  $('loginForm').onsubmit=event=>{event.preventDefault();connect(keyBox.value,$('remember').checked);};
+  $('logout').onclick=async()=>{
+    if (exit && await exit() === false) return;
+    storage(keyName(apiURL),''); session=null; accessKey='';
+    $('remember').checked=false; $('app').hidden=true; $('logout').hidden=true; $('login').hidden=false; keyBox.focus();
   };
-  place();field.value=item.text;field.hidden=false;field.focus();
-  field.onblur=()=>{if(field.hidden)return;field.hidden=true;if(field.value!==item.text)change(()=>{item.text=field.value;});};
-  field.onkeydown=event=>{
-    if(event.key==='Escape'){field.hidden=true;canvas.focus();}
-    if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();field.blur();canvas.focus();}
-  };
+  const saved=storage(keyName(urlBox.value.trim()));
+  if (saved) { $('remember').checked=true; connect(saved,true,true); }
 }
 
-const kit=(composition=doc)=>composition?.branding || (folder && companyOf(folder)?.kit) || defaultKit;
-const opt=(value,label)=>new Option(label ?? value,value);
-function setOptions(select,items,value) {
-  select.replaceChildren(...items.map(item=>Array.isArray(item)?opt(...item):opt(item)));
-  if (value != null) select.value=value;
-}
-function field(label,control) { const el=node('label',null,'field');el.append(node('span',label),control);return el; }
-function input(type,value,props={}) { const el=node('input');Object.assign(el,{type,value,...props});return el; }
-function select(items,value) { const el=node('select');setOptions(el,items,value);return el; }
-function textArea(value,rows=3,maxLength=6500) { const el=node('textarea');Object.assign(el,{value,rows,maxLength});return el; }
-function actions(...items) { const el=node('div',null,'row');el.append(...items);return el; }
-function card(...items) {const el=node('article',null,'card stack');el.append(...items);return el;}
-function titleBox(title,subtitle,...items) {
-  const row=node('div',null,'row spread title'),text=node('div');text.append(node('h1',title));
-  if(subtitle) text.append(node('p',subtitle,'muted'));row.append(text,actions(...items));return row;
-}
-function section(container,title,cards,empty) {
-  const section=node('section',null,'stack section-gap'),grid=node('div',null,'grid');
-  grid.append(...cards);section.append(node('h2',title),cards.length?grid:node('p',empty,'muted'));container.append(section);
-}
-function dialog(title,content,submit,run) {
-  const dlg=$('formDialog');$('dialogTitle').textContent=title;$('dialogBody').replaceChildren(...content);
-  msg('dialogStatus','');$('dialogActions').replaceChildren();$('closeDialog').disabled=false;
-  $('dialogForm').onsubmit=event=>event.preventDefault();
-  if(submit) {
-    const commit=node('button',submit,'primary');commit.type='submit';$('dialogActions').append(commit);
-    $('dialogForm').onsubmit=async event=>{
-      event.preventDefault(); if(commit.disabled)return;
-      commit.disabled=true;$('closeDialog').disabled=true;msg('dialogStatus','Processando…',true);
-      try { const result=await run(); if(result!==false) dlg.close(); else msg('dialogStatus',''); }
-      catch(error){msg('dialogStatus',error.message);}
-      finally{commit.disabled=false;$('closeDialog').disabled=false;}
-    };
-  }
-  if (!dlg.open) dlg.showModal();
-}
-let indexReady=false;
-async function refresh() {
-  const [index,status,published]=await Promise.all([api('list'),api('approvals'),api('model:status')]);modelIndex=published;
-  records=index;approvals=status;indexReady=true;
-}
-async function withStatus(label,task,target='appStatus',clear=true) {
-  if(locked)return;locked=true;msg(target,label,true);refreshToolbar();
-  const overlay=document.getElementById('maxLoading');
-  const show=overlay.hidden && !$('formDialog').open;
-  if(show){document.getElementById('maxLoadingText').textContent=label;overlay.hidden=false;}
-  try {const result=await task();if(clear)msg(target,'');return result;}
-  catch(error){msg(target,error.message);return false;}
-  finally{if(show)overlay.hidden=true;locked=false;refreshToolbar();}
-}
-function setView(next) {
-  view=next;$('desk').hidden=next==='studio';$('studio').hidden=next!=='studio';
-  for(const [id,tab] of [['navHome','home'],['navBrands','brands'],['navTemplates','templates'],['navApprovals','approvals']]){
-    $(id).classList.toggle('active',next===tab || (next==='folder' && tab==='home'));
-  }
-  if(next!=='studio')renderDesk();
-}
-async function maybeSave() {
-  if(locked)return false;
-  if(!dirty)return true;
-  return !!await withStatus('Salvando arte…',save,'studioStatus');
-}
-async function go(next) {
-  if(!await maybeSave())return;
-  if(next!=='studio'){doc=null;art=null;}
-  setView(next);
-}
-function projectCard(item) {
-  const count=records.filter(record=>record.parent===item.id && ['art','file'].includes(record.kind)).length;
-  const published=approvals.filter(record=>record.parent===item.id);
-  const approved=published.filter(record=>record.approved).length;
-  return card(node('span',modes[item.mode],'pill'),node('h3',item.name),node('small',
-    [companyOf(item)?.name,count+' '+(['design','template'].includes(item.mode)?'artes':'arquivos'),
-      published.length?approved+'/'+published.length+' aprovadas':''].filter(Boolean).join(' · ')),
-    button('Abrir pasta',()=>{if(locked)return;folder=item;setView('folder');}));
-}
-function renderDesk() {
-  const root=$('desk');root.replaceChildren();
-  if(view==='home' || view==='templates'){
-    const templates=view==='templates';
-    const items=byKind('folder').filter(item=>(item.mode==='template')===templates);
-    root.append(titleBox(templates?'Modelos de arte':'Pastas',templates?'Crie coleções com cores, fontes e imagens substituíveis.':'Organize as artes e os materiais de cada empresa.',
-      button('Atualizar',()=>withStatus('Atualizando…',async()=>{await refresh();renderDesk();})),
-      button(templates?'＋ Nova categoria':'＋ Nova pasta',()=>folderDialog(templates),'primary')));
-    if(templates)section(root,'Modelos',items.map(projectCard),'Nenhuma pasta de pré-design.');
-    else for(const mode of ['design','image','document'])section(root,modes[mode],items.filter(item=>item.mode===mode).map(projectCard),'Nenhuma pasta nesta categoria.');
-  }else if(view==='brands'){
-    root.append(titleBox('Empresas','Kits de marca e chaves de acesso ao portal.',button('＋ Cadastrar empresa',()=>brandDialog(),'primary')));
-    section(root,'Empresas cadastradas',byKind('company').map(item=>{
-      const swatches=node('div',null,'swatches');
-      for(const color of item.kit.colors){const swatch=node('span',null,'swatch');swatch.style.background=color;swatch.title=color;swatches.append(swatch);}
-      return card(node('h3',item.name),swatches,node('small',item.kit.heading+' · '+item.kit.body),
-        actions(button('Editar marca',()=>brandDialog(item)),button('Chaves',()=>keysDialog(item)),button('Excluir empresa',()=>deleteCompany(item),'danger')));
-    }),'Cadastre a primeira empresa.');
-  }else if(view==='approvals'){
-    root.append(titleBox('Aprovações','Acompanhe a versão publicada de cada arte.',button('Atualizar',()=>withStatus('Atualizando…',async()=>{await refresh();renderDesk();}))));
-    for(const approved of [true,false])section(root,approved?'Aprovadas':'Aguardando aprovação',approvals.filter(item=>!!item.approved===approved).map(item=>{
-      const draft=get(item.art,'art');
-      return card(node('h3',item.name),node('small',[companyOf(item)?.name,get(item.parent,'folder')?.name,'Versão '+item.version].filter(Boolean).join(' · ')),
-        node('p',approved?'Por '+item.approvedBy+' · '+date(item.approved):'Publicada em '+date(item.updated)),
-        draft?.version>item.version?node('small','Existe um rascunho mais recente.'):node('small',''),
-        button('Abrir arte',()=>{folder=get(item.parent,'folder');openArt(draft);}));
-    }),'Nenhuma arte nesta situação.');
-  }else if(view==='folder' && folder)renderFolder(root);
-}
-function folderDialog(template) {
-  const companies=byKind('company');
-  if(!template&&!companies.length){setView('brands');msg('appStatus','Cadastre uma empresa para criar sua pasta.');return;}
-  const name=input('text','',{required:true,maxLength:120});
-  const client=select(companies.map(item=>[item.id,item.name]));
-  const mode=select([['design','Conteúdos'],['image','Imagens'],['document','Documentos']]);
-  dialog(template?'Nova categoria':'Nova pasta',[field(template?'Nome da categoria':'Nome da pasta',name),...(!template?[field('Empresa',client),field('Tipo de pasta',mode)]:[])],
-    'Criar pasta',async()=>{
-      const created=await api('folder',{name:name.value,company:template?'':client.value,mode:template?'template':mode.value});
-      records.push(created);folder=created;setView('folder');
-    });
-}
-function brandDialog(item) {
-  const brand=item?.kit || defaultKit, name=input('text',item?.name || '',{required:true,maxLength:100});
-  const heading=select(fonts,brand.heading),body=select(fonts,brand.body),notes=textArea(brand.notes || '',4,2500);
-  const colors=brand.colors.map(color=>input('color',color));
-  const palette=node('div',null,'twocol');palette.append(...colors.map((control,i)=>field(slots[i],control)));
-  const logo=input('file','',{accept:'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp'});
-  const remove=input('checkbox','');
-  dialog(item?'Editar kit de marca':'Cadastrar empresa',[field('Empresa',name),palette,field('Fonte de título',heading),field('Fonte de corpo',body),
-    field('Enviar logotipo',logo),...(brand.logo?[field('Remover logo atual',remove)]:[]),field('Diretrizes e observações',notes)],'Salvar empresa',async()=>{
-    const uploaded=logo.files[0] ? await upload(logo.files[0]) : null;
-    const saved=await api('company',{id:item?.id,name:name.value,kit:{colors:colors.map(el=>el.value),heading:heading.value,body:body.value,
-      logo:uploaded?.id || (remove.checked?'':brand.logo),notes:notes.value}});
-    records=records.filter(record=>record.id!==saved.id);records.push(saved);renderDesk();
-  });
-}
-function deleteCompany(item){
-  const typed=input('text','',{required:true,autocomplete:'off'});
-  dialog('Excluir empresa',[node('p','Os acessos, álbuns e materiais da empresa serão removidos. Seus arquivos irão para a lixeira do Drive.'),
-    field('Digite '+item.name+' para confirmar',typed)],'Excluir empresa',async()=>{
-      if(typed.value!==item.name)throw new Error('Digite o nome da empresa exatamente como aparece no cadastro.');
-      await api('deleteCompany',{id:item.id});
-      await refresh();renderDesk();
-    });
-}
-function keysDialog(item,editing=null) {
-  const label=input('text',editing?.name || '',{required:true,maxLength:100,placeholder:'Ex. Equipe de marketing'});
-  const list=node('div',null,'stack');
-  for(const key of byKind('key').filter(key=>key.company===item.id))list.append(actions(node('span',key.name+' · '+(key.revoked?'Revogada':'Ativa')),
-    ...(!key.revoked?[button('Editar',()=>keysDialog(item,key)),button('Revogar',async()=>{
-      if(!confirm('Revogar esta chave de acesso?'))return;
-      try{const saved=await api('revokeKey',{id:key.id});records=records.map(record=>record.id===saved.id?saved:record);keysDialog(item);}
-      catch(error){msg('dialogStatus',error.message);}
-    },'danger')]:[])));
-  const custom=input('text',editing?'':uid().replace(/-/g,''),{required:!editing,autocomplete:'off',spellcheck:false});
-  dialog(editing?'Editar acesso':'Chaves de '+item.name,[list,field('Nome do acesso',label),
-    field(editing?'Nova chave (opcional)':'Chave escolhida por você',custom),
-    node('small',editing?'Deixe a nova chave em branco para manter a atual.':'O nome fica salvo no cadastro. Copie a chave para enviar à empresa.')],
-    editing?'Salvar acesso':'Cadastrar chave',async()=>{
-      const result=await api(editing?'editKey':'issueKey',{id:editing?.id,company:item.id,name:label.value,keyValue:custom.value});
-      const {key,...record}=result;
-      records=records.filter(entry=>entry.id!==record.id);records.push(record);
-      if(!key){keysDialog(item);return false;}
-      const secret=input('text',key,{readOnly:true,className:'key-display'});
-      dialog('Chave salva',[node('p','Copie a chave para enviar à empresa.'),secret,
-        button('Copiar chave',async()=>{try{await copyText(key);msg('dialogStatus','Chave copiada.');}catch(error){msg('dialogStatus',error.message);}}),
-        button('Voltar às chaves',()=>keysDialog(item))]);
-      return false;
-    });
-}
-const artPreviewQueue=[];
-const previewDocs=new Map();
-let artPreviewRunning=false;
-function queueArtPreview(item,frame,brand){
-  artPreviewQueue.push({item,frame,brand});
-  if(artPreviewRunning)return;
-  artPreviewRunning=true;
-  (async()=>{
-    while(artPreviewQueue.length){
-      const {item,frame,brand}=artPreviewQueue.shift();
-      if(!frame.isConnected || !accessKey)continue;
-      try{
-        let entry=previewDocs.get(item.id);
-        if(!entry || entry.version!==item.version){
-          entry={version:item.version,doc:(await api('open',{id:item.id})).doc};
-          if(!accessKey)continue;
-          previewDocs.set(item.id,entry);
-        }
-        const composition=entry.doc;
-        if(!frame.isConnected || !accessKey)continue;
-        const designBrand=composition.branding || brand;
-        const resources=composition.layers.filter(layer=>!layer.hidden&&layer.type==='image').map(layer=>requestImage(layerAsset(layer,designBrand)));
-        if(document.fonts)for(const item of composition.layers.filter(layer=>!layer.hidden&&layer.type==='text'))resources.push(document.fonts.load(fontSpec(item,designBrand),item.text||'Aa'));
-        await Promise.allSettled(resources);
-        if(!frame.isConnected || !accessKey)continue;
-        const thumb=node('canvas');thumb.width=270;thumb.height=Math.round(composition.height/4);
-        const painter=thumb.getContext('2d');painter.scale(.25,.25);
-        renderArt(painter,false,composition,designBrand);
-        thumb.setAttribute('aria-label','Prévia de '+item.name);
-        frame.replaceChildren(thumb);
-      }catch{if(frame.isConnected)frame.replaceChildren(node('small','Prévia indisponível'));}
-    }
-    artPreviewRunning=false;
-  })();
-}
-let modelIndex=[];
-function renderFolder(root) {
-  const isArt=['design','template'].includes(folder.mode),isTemplate=folder.mode==='template';
-  const subtitle=[modes[folder.mode],companyOf(folder)?.name].filter(Boolean).join(' · ');
-  const items=isArt?artItems():byKind('file').filter(item=>item.parent===folder.id);
-  root.append(titleBox(folder.name,subtitle,button('← Voltar',()=>setView(isTemplate?'templates':'home')),
-    button(isArt?'＋ Novo modelo':'＋ Enviar arquivos',isArt?()=>newArtDialog():()=>uploadFolderDialog(),'primary'),
-    
-    ...(folder.mode==='design'&&items.length?[button('Publicar pasta',()=>publishFolder('appStatus'),'primary')]:[])));
-  if(!items.length)root.append(node('p',isArt?'Escolha Nova arte e defina Feed ou Stories para começar.':'Envie arquivos para a empresa acessar no portal.','hint'));
-  const grid=node('div',null,'grid'),previews=[];
-  for(const item of items){
-    const publication=approvals.find(review=>review.art===item.id), model=modelIndex.find(entry=>entry.parent===item.id);
-    const frame=isArt?button('',()=>openArt(item),'art-preview'):null;
-    if(frame){frame.append(node('small','Carregando prévia…'));frame.setAttribute('aria-label','Abrir '+item.name);previews.push([item,frame,companyOf(folder)?.kit || defaultKit]);}
-    grid.append(card(...(frame?[frame]:[]),node('h3',isTemplate?modelTitle(item.name):item.name),node('small',isArt?format(item.height):item.type),
-      ...(isTemplate?[node('span',model?'Publicado · '+model.count+' foto(s)'+(model.version!==item.version?' · rascunho mais recente':''):'Rascunho','badge')]:isArt?[node('span',publication?(publication.approved?'Aprovada':'Aguardando aprovação')+(publication.version<item.version?' · Rascunho atualizado':''):'Rascunho','badge'+(publication?.approved?' approved':''))]:[]),
-      actions(isArt?button('Abrir no editor',()=>openArt(item)):button('Baixar arquivo',()=>withStatus('Preparando download…',async()=>{const file=await api('download',{id:item.id});download(asBlob(file),file.name);})),button('Excluir',()=>removeContent(item),'danger'))));
-  }
-  if(items.length)root.append(grid);
-  for(const entry of previews)queueArtPreview(...entry);
-}
-function removeContent(item){
-  dialog(item.kind==='art'?'Excluir arte':'Excluir arquivo',[
-    node('p','Excluir “'+item.name+'” da pasta?'),
-    node('small',item.kind==='art'?'A arte e sua publicação, se houver, serão retiradas do portal.':'O arquivo será retirado do portal.')
-  ],'Confirmar exclusão',async()=>{
-    await api('deleteContent',{id:item.id,folder:folder.id});
-    records=records.filter(record=>record.id!==item.id);
-    approvals=approvals.filter(record=>record.art!==item.id);
-    if(art?.id===item.id){doc=null;art=null;dirty=false;selectItems([]);setView('folder');}
-    else renderDesk();
-  });
-}
-async function upload(file,folderId='') {
-  const item=await api('upload',{folder:folderId,name:file.name,type:file.type||'application/octet-stream',base64:await data64(file)});
-  records.push(item);return item;
-}
-function uploadFolderDialog() {
-  const control=input('file','',{multiple:true,required:true,accept:folder.mode==='image'?'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp':''});
-  const target=folder.id, done=new Set();
-  dialog('Enviar arquivos',[field('Arquivos de até 12 MB cada',control)],'Enviar',async()=>{
-    const files=[...control.files], errors=[];
-    for(const [i,file] of files.entries()){
-      const key=[i,file.name,file.size,file.lastModified].join(':');if(done.has(key))continue;
-      msg('dialogStatus','Enviando '+(i+1)+' de '+files.length+' · '+file.name,true);
-      try{await upload(file,target);done.add(key);}catch(error){errors.push(file.name+' · '+error.message);}
-    }
-    renderDesk();
-    if(errors.length)throw new Error(errors.join(' | '));
-  });
-}
-function blankDoc(title,height) {
-  return {title,height,width:1080,caption:'',background:'#ffffff',backgroundSlot:'3',layers:[]};
-}
-function newArtDialog() {
-  const name=input('text','',{required:true,maxLength:120});
-  const type=select([['1350',format(1350)],['1920',format(1920)]]);
-  dialog('Novo modelo',[field('Título',name),field('Formato',type)],'Criar e abrir',async()=>{
-    if(dirty){await save();}
-    const created=blankDoc(name.value.trim(),Number(type.value));
-    const item=await api('save',{folder:folder.id,doc:created});
-    records.push(item);startStudio(item,created);
-  });
-}
-async function openArt(item) {
-  if(!item || !await maybeSave())return;
-  return withStatus('Abrindo arte…',async()=>{
-    const result=await api('open',{id:item.id});
-    folder=get(item.parent,'folder');startStudio(result.art,result.doc);
-  });
-}
-const categorySeparator=' ⟦MAX:';
-const modelTitle=value=>value.endsWith('⟧') && value.includes(categorySeparator) ? value.slice(0,value.lastIndexOf(categorySeparator)) : value;
-function startStudio(item,documentData) {
-  if(folder.mode==='template')documentData.title=modelTitle(documentData.title);
-  art=item;doc=documentData;selectItems([]);$('inlineText').hidden=true;history=[];future=[];dirty=false;drawing=null;generation++;
-  canvas.width=doc.width;canvas.height=doc.height;
-  $('artTitle').value=doc.title;$('caption').value=doc.caption || '';
-  $('captionField').hidden=false;
-  $('artFormat').textContent=format(doc.height);
-  $('templateTools').hidden=folder.mode!=='template';$('publishArt').hidden=folder.mode==='template';
-  $('pageBackground').value=doc.background;
-  setOptions($('pageBrandColor'),[['','Cor fixa deste elemento'],...slots.map((name,i)=>[String(i),name])],doc.backgroundSlot);
-  $('zoom').value='fit';
-  setView('studio');renderUI();
-  requestAnimationFrame(fit);
-  msg('studioStatus','');
-}
-function currentSnapshot(){return {doc:clone(doc),selected,extraSelection:[...extraSelection]};}
-function record(snapshot) {
-  history.push(snapshot);if(history.length>45)history.shift();future=[];dirty=true;
-}
-function change(action) {
-  if(!doc || locked)return;
-  const original=currentSnapshot();action();record(original);renderUI();
-}
-function undo(from,to) {
-  if(locked || !from.length)return;
-  to.push(currentSnapshot());const last=from.pop();doc=last.doc;selected=last.selected;extraSelection=last.extraSelection;dirty=true;
-  $('artTitle').value=doc.title;$('caption').value=doc.caption || '';$('pageBackground').value=doc.background;$('pageBrandColor').value=doc.backgroundSlot;
-  renderUI();
-}
-async function save() {
-  if(!doc || !art)return false;
-  doc.title=$('artTitle').value.trim();
-  if(!doc.title)throw new Error('Dê um título à arte.');
-  const title=folder.mode==='template'?doc.title+categorySeparator+folder.name+'⟧':doc.title;
-  if(title.length>120)throw new Error('O título da arte e o nome da categoria juntos ultrapassam o limite. Encurte o título.');
-  if(!dirty && title===art.name)return true;
-  const result=await api('save',{id:art.id,folder:folder.id,version:art.version,doc:{...doc,title}});
-  art=result;records=records.map(item=>item.id===art.id?art:item);dirty=false;
-  renderArtList();return true;
-}
-function refreshToolbar() {
-  for (const id of ['withdrawModel']) {
-    $(id).hidden = folder?.mode !== 'template';
-    $(id).disabled = locked || !art;
-  }
-  for(const id of ['undo','redo','downloadArt','saveArt','removeArt','publishArt','newArt','backFolder','artTitle','caption','pageBackground','pageBrandColor','addImage','chooseImage','personalize']){
-    $(id).disabled=locked;
-  }
-  $('undo').disabled ||= !history.length;$('redo').disabled ||= !future.length;
-  $('deleteSelection').disabled=locked || !currentLayer();
-  $('studio').setAttribute('aria-busy',String(locked));
-  canvas.style.opacity=locked?'.75':'1';
-  $('saveArt').textContent=folder?.mode==='template'?'Salvar modelo':dirty?'Salvar alterações':'Salvar';
-}
-function renderArtList() {
-  $('artList').replaceChildren(...artItems().map(item=>button(modelTitle(item.name),()=>openArt(item),
-    'art-row'+(item.id===art?.id?' active':''))));
-}
-function renderUI() {refreshToolbar();renderArtList();renderLayers();renderSelectionTools();renderProperties();queueRender();}
-function labelFor(layer){return layer.label || (layer.type==='text' ? layer.text.split('\n')[0].slice(0,30) : shapeNames[layer.type] || (layer.type==='image'?'Imagem':'Grupo'));}
-function renderLayers() {
-  const rows=[...doc.layers].reverse().map(layer=>{
-    const row=node('div',null,'layer-row');
-    const label=button((layer.group?'◫ ':'')+labelFor(layer),event=>{selectLayer(layer,event.shiftKey||event.ctrlKey||event.metaKey);renderUI();},selection().includes(layer)?'active':'');
-    label.title=labelFor(layer);
-    const visibility=button(layer.hidden?'Mostrar':'Ocultar',()=>change(()=>{layer.hidden=!layer.hidden;}),'mini');
-    const lock=button(layer.locked?'Destravar':'Travar',()=>change(()=>{layer.locked=!layer.locked;}),'mini');
-    const grip=button('⠿',event=>{selectLayer(layer,event.shiftKey||event.ctrlKey||event.metaKey);renderUI();},'layer-grip');
-    grip.title='Arraste para mudar a ordem';grip.setAttribute('aria-label','Reordenar '+labelFor(layer));
-    row.draggable=!locked;
-    row.ondragstart=event=>{
-      if(locked){event.preventDefault();return;}
-      draggedLayer=layer.id;event.dataTransfer.setData('text/plain',layer.id);event.dataTransfer.effectAllowed='move';
-    };
-    row.ondragover=event=>{
-      if(!draggedLayer || draggedLayer===layer.id)return;
-      event.preventDefault();event.dataTransfer.dropEffect='move';
-      row.classList.toggle('drop-top',aboveRow(event,row));row.classList.toggle('drop-bottom',!aboveRow(event,row));
-    };
-    row.ondragleave=event=>{if(!row.contains(event.relatedTarget))row.classList.remove('drop-top','drop-bottom');};
-    row.ondrop=event=>{
-      event.preventDefault();
-      const from=draggedLayer;draggedLayer='';
-      if(from && from!==layer.id)reorderLayer(from,layer.id,aboveRow(event,row));
-    };
-    row.ondragend=()=>{draggedLayer='';row.classList.remove('drop-top','drop-bottom');};
-    row.append(label,grip,visibility,lock);return row;
-  });
-  $('layers').replaceChildren(...(rows.length?rows:[node('small','Adicione elementos para criar camadas.')]));
-}
-function aboveRow(event,row){const box=row.getBoundingClientRect();return event.clientY<box.top+box.height/2;}
-function reorderLayer(from,to,above) {
-  const moving=doc.layers.find(item=>item.id===from);
-  if(!moving || !doc.layers.some(item=>item.id===to))return;
-  change(()=>{
-    doc.layers=doc.layers.filter(item=>item.id!==from);
-    doc.layers.splice(doc.layers.findIndex(item=>item.id===to)+(above?1:0),0,moving);
-    selectItems([moving]);
-  });
-}
-const limited=(n,min,max)=>Math.min(max,Math.max(min,n));
-function layer(type,properties={}) {
-  const base={id:uid(),type,x:100,y:150,w:430,h:260,rotation:0,opacity:100,color:'#a51f35',colorSlot:folder?.mode==='template'?(type==='text'?'1':'0'):'',label:'',locked:false,hidden:false};
-  if(type==='text')Object.assign(base,{text:'Seu título aqui',font:'Inter',fontRole:'heading',size:86,bold:true,italic:false,align:'left',lineHeight:1.14,letterSpacing:0,w:850,h:230});
-  if(type==='image')Object.assign(base,{asset:'',slot:'',fit:'cover',w:600,h:480});
-  if(type==='gradient'){base.color2='#e6b658';base.color2Slot=folder?.mode==='template'?'2':'';}
-  if(type==='glow')Object.assign(base,{color:'#f65f9b',w:650,h:480});
-  if(type==='softShadow')Object.assign(base,{color:'#161c26',w:510,h:160,opacity:65});
-  if(type==='line')Object.assign(base,{h:18,w:550});
-  return {...base,...properties};
-}
-function addLayer(type,properties) {
-  change(()=>{const item=layer(type,properties);doc.layers.push(item);selectItems([item]);});
-}
-function layerColor(item,brand=kit()) { return item.colorSlot==='' ? item.color : (brand.colors[Number(item.colorSlot)] || item.color); }
-function fontFor(item,brand=kit()) { return item.fontRole ? (brand[item.fontRole] || item.font) : item.font; }
-function fontSpec(item,brand=kit()) { return [item.italic?'italic':'normal',item.bold?'700':'400',item.size+'px','"'+fontFor(item,brand)+'", sans-serif'].join(' '); }
-function layerAsset(item,brand=kit()) { return item.slot==='logo' ? (brand.logo || item.asset) : item.asset; }
-function requestImage(id) {
-  if(!id)return Promise.resolve(null);
-  if(!images.has(id)){
-    const image=api('download',{id}).then(asBlob).then(blob=>createImageBitmap(blob));
-    const entry={bitmap:null,error:null,image};
-    image.then(bitmap=>{entry.bitmap=bitmap;queueRender();},error=>{entry.error=error;queueRender();});
-    images.set(id,entry);
-  }
-  return images.get(id).image;
-}
-function queueRender(){
-  if(renderPending)return;
-  renderPending=true;requestAnimationFrame(()=>{renderPending=false;if(doc && view==='studio')renderArt(ctx,true);});
-}
+
+const images = new Map(), duotoneCache = new Map();
+function layerColor(item,brand) { return item.colorSlot==='' ? item.color : (brand.colors[Number(item.colorSlot)] || item.color); }
+function fontFor(item,brand) { return item.fontRole ? (brand[item.fontRole] || item.font) : item.font; }
+function fontSpec(item,brand) { return [item.italic?'italic':'normal',item.bold?'700':'400',item.size+'px','"'+fontFor(item,brand)+'", sans-serif'].join(' '); }
+function layerAsset(item,brand) { return item.slot==='logo' ? brand.logo : item.asset; }
 function wrappedLines(painter,text,maxWidth) {
   const lines=[];
   for(const paragraph of text.split('\n')){
@@ -648,13 +167,13 @@ function withDuotone(bitmap,asset,effect,max) {
   duotoneCache.set(key,work);
   return work;
 }
-function drawLayer(painter,item,preview,brand=kit()) {
+function drawLayer(painter,item,preview,brand,pixelScale=1) {
   const {w,h}=item;
   painter.save();painter.translate(item.x+w/2,item.y+h/2);painter.rotate(item.rotation*Math.PI/180);painter.scale(item.flipX?-1:1,item.flipY?-1:1);painter.translate(-w/2,-h/2);
   painter.globalAlpha=item.opacity/100;painter.fillStyle=layerColor(item,brand);
   if(item.shadow?.enabled){
-    painter.shadowColor=brand.colors[Number(item.shadow.colorSlot || NaN)] || item.shadow.color;painter.shadowBlur=item.shadow.blur;
-    painter.shadowOffsetX=item.shadow.x;painter.shadowOffsetY=item.shadow.y;
+    painter.shadowColor=brand.colors[Number(item.shadow.colorSlot || NaN)] || item.shadow.color;painter.shadowBlur=item.shadow.blur*pixelScale;
+    painter.shadowOffsetX=item.shadow.x*pixelScale;painter.shadowOffsetY=item.shadow.y*pixelScale;
   }
   if(item.type==='text'){
     painter.beginPath();painter.rect(0,0,w,h);painter.clip();
@@ -664,7 +183,7 @@ function drawLayer(painter,item,preview,brand=kit()) {
     wrappedLines(painter,item.text,w).forEach((line,i)=>painter.fillText(line,x,i*item.size*item.lineHeight,w));
   }else if(item.type==='image'){
     const asset=layerAsset(item,brand);
-    if(asset)requestImage(asset).catch(()=>{});
+    if (!asset && item.slot === 'logo') { painter.restore(); return; }
     const bitmap=images.get(asset)?.bitmap;
     if(bitmap){
       const scale=item.fit==='contain'?Math.min(w/bitmap.width,h/bitmap.height):Math.max(w/bitmap.width,h/bitmap.height);
@@ -672,12 +191,15 @@ function drawLayer(painter,item,preview,brand=kit()) {
       const effect=item.duotone?.enabled ? {...item.duotone,
         light:brand.colors[Number(item.duotone.lightSlot || NaN)] || item.duotone.light,
         dark:brand.colors[Number(item.duotone.darkSlot || NaN)] || item.duotone.dark} : item.duotone;
-      const source=withDuotone(bitmap,asset,effect,Math.min(3072,Math.max(256,iw,ih)));
-      if(item.blur)painter.filter='blur('+item.blur+'px)';
+      const source=withDuotone(bitmap,asset,effect,Math.min(4608,Math.max(256,iw*pixelScale,ih*pixelScale)));
+      if(item.blur)painter.filter='blur('+item.blur*pixelScale+'px)';
       if(item.shadow?.enabled){
         painter.fillStyle=brand.colors[Number(item.shadow.colorSlot || NaN)] || item.shadow.color;painter.fillRect(0,0,w,h);painter.shadowColor='transparent';
       }
-      painter.beginPath();painter.rect(0,0,w,h);painter.clip();painter.drawImage(source,(w-iw)/2,(h-ih)/2,iw,ih);
+      painter.beginPath();painter.rect(0,0,w,h);painter.clip();painter.drawImage(source,(w-iw)*(item.cropX ?? .5),(h-ih)*(item.cropY ?? .5),iw,ih);
+    }else if(item.samplePhoto){
+      const gradient=painter.createLinearGradient(0,0,w,h);gradient.addColorStop(0,'#f8baca');gradient.addColorStop(1,'#a43a62');painter.fillStyle=gradient;painter.fillRect(0,0,w,h);
+      painter.fillStyle='#ffffff55';polygon(painter,[[0,h],[w*.33,h*.38],[w*.55,h*.75],[w*.77,h*.28],[w,h]]);painter.fill();
     }else if(preview){
       painter.fillStyle='#d8e0e4';painter.fillRect(0,0,w,h);painter.fillStyle='#304656';
       painter.font='26px sans-serif';painter.textAlign='center';painter.textBaseline='middle';
@@ -720,1503 +242,12 @@ function drawLayer(painter,item,preview,brand=kit()) {
   }
   painter.restore();
 }
-function renderArt(painter,preview,composition=doc,brand=kit(composition)) {
+function renderArt(painter,preview,composition,brand,pixelScale=1) {
   painter.clearRect(0,0,composition.width,composition.height);
   painter.fillStyle=composition.backgroundSlot===''?composition.background:(brand.colors[Number(composition.backgroundSlot)] || composition.background);
   painter.fillRect(0,0,composition.width,composition.height);
-  for(const item of composition.layers)if(!item.hidden)drawLayer(painter,item,preview,brand);
-  const chosen=preview?selection():[];
-  for(const item of chosen.filter(item=>!item.hidden)){
-    const scale=doc.width/(canvas.clientWidth || doc.width),edge=2*scale,handle=9*scale;
-    painter.save();painter.translate(item.x+item.w/2,item.y+item.h/2);painter.rotate(item.rotation*Math.PI/180);painter.translate(-item.w/2,-item.h/2);
-    painter.lineWidth=edge;painter.strokeStyle='#bc2945';painter.strokeRect(0,0,item.w,item.h);
-    if(!item.locked && chosen.length===1){
-      painter.fillStyle='#fff';
-      for(const [x,y] of handles(item)){painter.fillRect(x-handle/2,y-handle/2,handle,handle);painter.strokeRect(x-handle/2,y-handle/2,handle,handle);}
-    }
-    painter.restore();
-  }
+  for(const item of composition.layers)if(!item.hidden)drawLayer(painter,item,preview,brand,pixelScale);
 }
-function fit() {
-  if(!doc || view!=='studio')return;
-  const scale=$('zoom').value==='fit'?Math.max(.065,Math.min(($('stage').clientWidth-34)/doc.width,($('stage').clientHeight-34)/doc.height)):Number($('zoom').value);
-  canvas.style.width=doc.width*scale+'px';canvas.style.height=doc.height*scale+'px';
-  queueRender();
-}
-function canvasPoint(event) {
-  const box=canvas.getBoundingClientRect();
-  return {x:(event.clientX-box.left)*doc.width/box.width,y:(event.clientY-box.top)*doc.height/box.height};
-}
-function localPoint(item,point) {
-  const dx=point.x-item.x-item.w/2,dy=point.y-item.y-item.h/2,r=-item.rotation*Math.PI/180;
-  return {x:dx*Math.cos(r)-dy*Math.sin(r)+item.w/2,y:dx*Math.sin(r)+dy*Math.cos(r)+item.h/2};
-}
-const handleAxes=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
-const handles=item=>handleAxes.map(([x,y])=>[(x+1)*item.w/2,(y+1)*item.h/2]);
-function hitHandle(item,point,tolerance) {
-  if(!item||item.hidden||item.locked)return -1;
-  const local=localPoint(item,point);
-  return handles(item).findIndex(([x,y])=>Math.abs(local.x-x)<tolerance&&Math.abs(local.y-y)<tolerance);
-}
-canvas.onpointerdown=event=>{
-  if(!doc || locked || drawing || event.button!==0)return;
-  canvas.focus({preventScroll:true});
-  const point=canvasPoint(event),old=currentLayer(),tolerance=12*doc.width/canvas.clientWidth;
-  const handle=selection().length===1?hitHandle(old,point,tolerance):-1;
-  const found=handle>=0?old:[...doc.layers].reverse().find(item=>{
-    if(item.hidden)return false;const p=localPoint(item,point);return p.x>=0&&p.y>=0&&p.x<=item.w&&p.y<=item.h;
-  });
-  const add=event.shiftKey||event.ctrlKey||event.metaKey;
-  selectLayer(found,add,true);renderUI();
-  if(!found || add || !editableSelection().length)return;
-  canvas.setPointerCapture(event.pointerId);
-  drawing={point,item:found,start:clone(found),snapshot:currentSnapshot(),handle,pointer:event.pointerId,moved:false,items:editableSelection().map(item=>({item,x:item.x,y:item.y}))};
-  canvas.style.cursor=handle>=0?'grabbing':'move';
-};
-function resizeItem(item,start,axis,dx,dy,keepRatio) {
-  const [ax,ay]=axis, rad=start.rotation*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);
-  let width=ax?Math.max(8,start.w+ax*(dx*c+dy*s)):start.w;
-  let height=ay?Math.max(8,start.h+ay*(-dx*s+dy*c)):start.h;
-  if((keepRatio || item.type==='text') && ax && ay){
-    const factor=Math.abs(width/start.w-1)>Math.abs(height/start.h-1)?width/start.w:height/start.h;
-    const fit=Math.max(factor,8/start.w,8/start.h);
-    width=start.w*fit;height=start.h*fit;
-    if(item.type==='text')item.size=Math.max(1,Math.round(start.size*fit*10)/10);
-  }
-  item.w=Math.round(width);item.h=Math.round(height);
-  const dw=(item.w-start.w)/2,dh=(item.h-start.h)/2;
-  item.x=Math.round(start.x+ax*dw*c-ay*dh*s-dw);
-  item.y=Math.round(start.y+ax*dw*s+ay*dh*c-dh);
-}
-canvas.onpointermove=event=>{
-  if(!doc || locked || (drawing && drawing.pointer!==event.pointerId))return;
-  const p=canvasPoint(event);
-  if(!drawing){
-    const hit=selection().length===1?hitHandle(currentLayer(),p,12*doc.width/canvas.clientWidth):-1;
-    canvas.style.cursor=hit<0?'default':['nwse-resize','ns-resize','nesw-resize','ew-resize'][hit%4];return;
-  }
-  const {point,item,start,handle}=drawing,dx=p.x-point.x,dy=p.y-point.y;
-  if(!drawing.moved && Math.hypot(dx,dy)<2)return;
-  drawing.moved=true;
-  if(handle>=0)resizeItem(item,start,handleAxes[handle],dx,dy,event.shiftKey||item.type==='image'&&!event.altKey);
-  else for(const entry of drawing.items){entry.item.x=Math.round(entry.x+dx);entry.item.y=Math.round(entry.y+dy);}
-  queueRender();
-};
-function endDrag(event){
-  if(!drawing || event.pointerId!==drawing.pointer)return;
-  if(drawing.moved)record(drawing.snapshot);
-  drawing=null;canvas.style.cursor='default';renderUI();
-}
-canvas.onpointerup=endDrag;canvas.onpointercancel=endDrag;canvas.onlostpointercapture=endDrag;
-function control(label,type,current,apply,options) {
-  const el=type==='select'?select(options,current):type==='textarea'?textArea(current):input(type,current,options);
-  el.onchange=()=>change(()=>apply(type==='number'?Number(el.value):type==='checkbox'?el.checked:el.value));
-  if(type==='checkbox')el.checked=current;
-  return field(label,el);
-}
-function moveLayer(item,delta) {
-  const i=doc.layers.indexOf(item),next=i+delta;
-  if(next>=0&&next<doc.layers.length)change(()=>{doc.layers.splice(i,1);doc.layers.splice(next,0,item);});
-}
-function renderSelectionTools(){
-  const root=$('selectionTools'),items=selection();
-  if(!items.length){root.replaceChildren();return;}
-  const opacity=control('Opacidade da seleção %','number',items[0].opacity,value=>editableSelection().forEach(item=>{item.opacity=limited(value,0,100);}),{min:0,max:100});
-  const scaleSelection=factor=>{
-    const targets=editableSelection();if(!targets.length)return;
-    const boxes=targets.map(bounds);
-    const x=(Math.min(...boxes.map(box=>box.left))+Math.max(...boxes.map(box=>box.right)))/2;
-    const y=(Math.min(...boxes.map(box=>box.top))+Math.max(...boxes.map(box=>box.bottom)))/2;
-    change(()=>targets.forEach(item=>{
-      const width=Math.max(8,item.w*factor),height=Math.max(8,item.h*factor);
-      item.x=x+(item.x+item.w/2-x)*factor-width/2;
-      item.y=y+(item.y+item.h/2-y)*factor-height/2;
-      item.w=width;item.h=height;
-      if(item.type==='text')item.size=limited(item.size*factor,8,400);
-    }));
-  };
-  const command=actions(button('Duplicar',duplicateSelection),button('Agrupar',()=>groupSelected()),button('Desagrupar',()=>groupSelected(true)));
-  command.classList.add('selection-actions');
-  const align=actions(...[['left','Esquerda'],['center','Centro'],['right','Direita'],['top','Topo'],['middle','Meio'],['bottom','Base']].map(([side,label])=>button(label,()=>alignSelection(side))));
-  align.classList.add('selection-actions');
-  root.replaceChildren(node('small',items.length+' '+(items.length===1?'elemento selecionado':'elementos selecionados')),command,opacity,align,actions(button('Centralizar no alvo',centerSelection),button('− 10%',()=>scaleSelection(.9)),button('+ 10%',()=>scaleSelection(1.1))));
-}
-function renderProperties(){
-  const root=$('properties'),item=currentLayer();
-  if(!item || selection().length>1){root.replaceChildren(...(!item?[node('small','Selecione uma camada na arte.')]:[]));return;}
-  const set=key=>value=>{item[key]=value;};
-  const roles=[['','Cor fixa'],...slots.map((name,i)=>[String(i),name])];
-  const values=node('div',null,'twocol');
-  for(const [label,key,min,max] of [['X','x',-5000,5000],['Y','y',-5000,5000],['Largura','w',8,8000],['Altura','h',8,8000],['Giro','rotation',-360,360],['Opacidade %','opacity',0,100]]){
-    values.append(control(label,'number',item[key],value=>{item[key]=limited(value,min,max);},{min,max,step:1}));
-  }
-  const parts=[control('Nome da camada','text',item.label,set('label'),{maxLength:120}),values,
-    actions(button('Girar −90°',()=>change(()=>{item.rotation=(item.rotation-90)%360;})),
-      button('Girar +90°',()=>change(()=>{item.rotation=(item.rotation+90)%360;})))];
-  if(item.type!=='image')parts.unshift(
-    control('Papel da cor na marca','select',item.colorSlot || '',set('colorSlot'),[['','Cor fixa deste elemento'],...slots.map((name,i)=>[String(i),name])]),
-    control('Cor fixa','color',item.color,value=>{item.color=value;item.colorSlot='';}));
-  if(item.type==='gradient')parts.push(
-    control('Cor final do degradê','color',item.color2,value=>{item.color2=value;item.color2Slot='';}),
-    control('Papel da cor final','select',item.color2Slot || '',set('color2Slot'),
-      [['','Cor fixa deste elemento'],...slots.map((name,i)=>[String(i),name])]));
-  if(item.type==='text')parts.push(button('Editar texto na arte',()=>editCanvasText(item)),button('Ver prévia das fontes',()=>fontGallery(item)),control('Fonte','select',item.font,value=>{item.font=value;item.fontRole='';},fonts),
-    control('Fonte do kit','select',item.fontRole,set('fontRole'),[['','Fonte livre'],['heading','Títulos'],['body','Textos']]),
-    control('Tamanho','number',item.size,value=>{item.size=limited(value,8,400);},{min:8,max:400}),
-    control('Alinhamento','select',item.align,set('align'),[['left','Esquerda'],['center','Centro'],['right','Direita']]),
-    control('Entrelinhas','number',item.lineHeight,value=>{item.lineHeight=limited(value,.7,3);},{min:.7,max:3,step:.05}),
-    control('Espaçamento','number',item.letterSpacing,value=>{item.letterSpacing=limited(value,-8,50);},{min:-8,max:50,step:1}),
-    actions(button(item.bold?'Remover negrito':'Negrito',()=>change(()=>{item.bold=!item.bold;})),button(item.italic?'Remover itálico':'Itálico',()=>change(()=>{item.italic=!item.italic;}))));
-  if(item.type==='image')parts.push(actions(
-    button('Espelhar H',()=>change(()=>{item.flipX=!item.flipX;})),
-    button('Espelhar V',()=>change(()=>{item.flipY=!item.flipY;}))),
-    control('Encaixe','select',item.fit,set('fit'),[['cover','Preencher'],['contain','Ajustar']]),
-    control('Espaço substituível','select',item.slot,set('slot'),[['','Imagem fixa'],['photo','Foto substituível'],['logo','Logo da marca']]),
-    actions(button('Trocar arquivo',()=>pickUpload(item)),button('Da biblioteca',()=>imageDialog(item))));
-  const shadow=item.shadow || {enabled:false,color:'#222222',blur:24,x:0,y:16};
-  const setShadow=key=>value=>{item.shadow={...shadow,[key]:value};};
-  parts.push(node('h3','Efeitos'),control('Sombra projetada','checkbox',shadow.enabled,setShadow('enabled')));
-  if(shadow.enabled)parts.push(control('Papel da cor da sombra','select',shadow.colorSlot || '',setShadow('colorSlot'),roles),
-    control('Cor da sombra','color',shadow.color,value=>{item.shadow={...shadow,color:value,colorSlot:''};}),
-    control('Suavidade da sombra','number',shadow.blur,value=>setShadow('blur')(limited(value,0,180)),{min:0,max:180}),
-    control('Sombra horizontal','number',shadow.x,value=>setShadow('x')(limited(value,-260,260)),{min:-260,max:260}),
-    control('Sombra vertical','number',shadow.y,value=>setShadow('y')(limited(value,-260,260)),{min:-260,max:260}));
-  if(item.type==='image'){
-    const tone=item.duotone || {enabled:false,dark:'#1d1a30',light:'#ff914f',amount:100};
-    const applyTone=key=>value=>{item.duotone={...tone,[key]:value};};
-    parts.push(control('Desfoque da foto','number',item.blur || 0,value=>{item.blur=limited(value,0,100);},{min:0,max:100}),
-      control('Duotone','checkbox',tone.enabled,applyTone('enabled')));
-    if(tone.enabled)parts.push(
-      control('Papel da cor das sombras','select',tone.darkSlot || '',applyTone('darkSlot'),roles),
-      control('Papel da cor das luzes','select',tone.lightSlot || '',applyTone('lightSlot'),roles),
-      control('Cor das sombras','color',tone.dark,value=>{item.duotone={...tone,dark:value,darkSlot:''};}),
-      control('Cor das luzes','color',tone.light,value=>{item.duotone={...tone,light:value,lightSlot:''};}),
-      control('Intensidade %','number',tone.amount,value=>applyTone('amount')(limited(value,0,100)),{min:0,max:100}),
-      actions(...[['Editorial','#24162f','#f6ad87'],['Esmeralda','#052523','#aee6b7'],['Noturno','#101336','#83c8ff']].map(([name,dark,light])=>
-        button(name,()=>change(()=>{item.duotone={...tone,dark,light};})))));
-  }
-  parts.push(actions(button('Subir',()=>moveLayer(item,1)),button('Descer',()=>moveLayer(item,-1)),
-    button('Duplicar',()=>duplicateLayer(item)),button('Excluir',()=>deleteLayer(item),'danger')));
-  root.replaceChildren(...parts);
-}
-function duplicateLayer(item){if(selection().length===1 && currentLayer()===item)duplicateSelection();}
-function deleteLayer(item){if(selection().length===1 && currentLayer()===item)deleteSelection();}
-const availableImages=company=>records.filter(item=>item.kind==='file'&&item.company===company&&item.type.startsWith('image/'));
-let uploadTarget=null;
-function pickUpload(item){uploadTarget=item?.id || ''; $('editorImage').click();}
-function addAsset(asset,replace='') {
-  const existing=doc.layers.find(item=>item.id===replace);
-  if(existing)change(()=>{existing.asset=asset.id; selectItems([existing]);});
-  else addLayer('image',{asset:asset.id,label:asset.name});
-}
-$('editorImage').onchange=async()=>{
-  const file=$('editorImage').files[0];$('editorImage').value='';
-  if(!file||!doc)return;
-  const target=uploadTarget,token=generation;
-  const asset=await withStatus('Enviando imagem…',()=>upload(file),'studioStatus');
-  if(asset && token===generation && doc)addAsset(asset,target);
-};
-function imageDialog(item) {
-  const company=folder.company, images=availableImages(company);
-  const brandLogo=companyOf(folder)?.kit.logo;
-  const library=[...images,...(brandLogo&&get(brandLogo,'asset')?[get(brandLogo,'asset')]:[])];
-  if(!library.length){dialog('Biblioteca de imagens',[node('p','Envie imagens para a pasta da empresa ou use Enviar imagem no editor.')]);return;}
-  const choice=select(library.map(asset=>[asset.id,asset.name]));
-  dialog('Biblioteca de imagens',[field('Arquivo',choice)],'Usar imagem',async()=>addAsset(get(choice.value),item?.id));
-}
-function customizeDialog(items) {
-  const destinations=byKind('folder').filter(item=>item.mode==='design');
-  if(!destinations.length){dialog('Personalizar',[node('p','Crie uma pasta de conteúdos de uma empresa primeiro.')]);return;}
-  const destination=select(destinations.map(item=>[item.id,companyOf(item)?.name+' · '+item.name]));
-  const panel=node('div',null,'stack'), title=input('text','',{maxLength:60,placeholder:'Opcional'});
-  const copies=node('small',items.length+' '+(items.length===1?'arte será copiada.':'artes serão copiadas.'));
-  let values=null,templates=null,savedIndexes=new Set(),customLogo=null,customImages=new Map();
-  function build(){
-    const target=get(destination.value,'folder'),brand=companyOf(target).kit;
-    const palette=brand.colors.map(color=>input('color',color));
-    const colors=node('div',null,'twocol');colors.append(...palette.map((el,index)=>field(slots[index],el)));
-    const logo=input('file','',{accept:'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp'});
-    const heading=select(fonts,brand.heading), body=select(fonts,brand.body);
-    const pictureInputs=[];
-    const sharedNames=[...new Set(templates.flatMap(template=>template.layers.filter(item=>item.type==='image'&&item.slot==='photo').map(item=>item.label||'Foto substituível')))];
-    for(const name of sharedNames){
-      const source=select([['','Manter marcação ou imagem original'],...availableImages(target.company).map(item=>[item.id,item.name])]);
-      const uploadInput=input('file','',{accept:'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp'});
-      pictureInputs.push({name,source,uploadInput});
-    }
-    values={palette,logo,heading,body,pictureInputs,target,brand};
-    panel.replaceChildren(colors,field('Fonte de títulos',heading),field('Fonte de textos',body),field('Logo alternativa',logo),
-      ...(sharedNames.length?[node('h3','Imagens substituíveis')]:[]),...pictureInputs.flatMap(group=>[field(group.name,group.source),field('Ou envie arquivo para '+group.name,group.uploadInput)]));
-  }
-  destination.onchange=()=>{if(templates&&!savedIndexes.size){customLogo=null;customImages.clear();build();}};
-  const loading=node('p','Carregando marcações dos modelos…','status busy');
-  dialog('Personalizar pré-design',[copies,field('Pasta da empresa',destination),field('Prefixo dos títulos',title),panel,loading],
-    'Criar artes na empresa',async()=>{
-      if(!values)throw new Error('Aguarde o carregamento das marcações.');
-      destination.disabled=true;title.disabled=true;
-      const {palette,logo,heading,body,target,brand,pictureInputs}=values;
-      if(logo.files[0]&&!customLogo)customLogo=await upload(logo.files[0]);
-      for(const {name,source,uploadInput} of pictureInputs){
-        if(uploadInput.files[0]&&!customImages.has(name))customImages.set(name,(await upload(uploadInput.files[0])).id);
-        else if(source.value&&!customImages.has(name))customImages.set(name,source.value);
-      }
-      const branding={...brand,colors:palette.map(el=>el.value),heading:heading.value,body:body.value,logo:customLogo?.id || brand.logo};
-      panel.querySelectorAll('input,select').forEach(el=>el.disabled=true);
-      for(const [index,template] of templates.entries()){
-        if(savedIndexes.has(index))continue;
-        msg('dialogStatus','Copiando arte '+(index+1)+' de '+templates.length+'…',true);
-        const converted=clone(template);converted.branding=branding;
-        converted.title=[title.value.trim(),converted.title].filter(Boolean).join(' ').slice(0,120);
-        for(const item of converted.layers)if(item.type==='image'&&item.slot==='photo')item.asset=customImages.get(item.label||'Foto substituível') || item.asset;
-        records.push(await api('save',{folder:target.id,doc:converted}));savedIndexes.add(index);
-      }
-      const wasStudio=view==='studio';
-      if(wasStudio){doc=null;art=null;dirty=false;}
-      folder=target;setView('folder');
-    });
-  const dialogToken=$('dialogBody').firstChild;
-  (async()=>{
-    try{
-      templates=[];
-      for(const item of items)templates.push((await api('open',{id:item.id})).doc);
-      if($('formDialog').open&&$('dialogBody').firstChild===dialogToken){loading.remove();build();}
-    }catch(error){if($('dialogBody').firstChild===dialogToken){loading.remove();msg('dialogStatus',error.message);}}
-  })();
-}
-async function makePNG(composition=doc) {
-  if(!composition)throw new Error('Abra uma arte.');
-  const brand=kit(composition);
-  const shown=composition.layers.filter(layer=>!layer.hidden);
-  const empty=shown.find(layer=>layer.type==='image'&&!layerAsset(layer,brand));
-  if(empty)throw new Error('Preencha ou oculte a camada '+labelFor(empty)+' antes de exportar.');
-  const pending=shown.filter(layer=>layer.type==='image').map(layer=>requestImage(layerAsset(layer,brand)));
-  if(document.fonts){
-    for(const item of shown.filter(layer=>layer.type==='text'))pending.push(document.fonts.load(fontSpec(item,brand),item.text || 'Aa'));
-  }
-  await Promise.all(pending);
-  const output=node('canvas');output.width=composition.width;output.height=composition.height;
-  renderArt(output.getContext('2d'),false,composition);
-  const blob=await new Promise(resolve=>output.toBlob(resolve,'image/png'));
-  if(!blob)throw new Error('Não foi possível exportar a arte.');
-  return blob;
-}
-
-async function publishFolder(target='studioStatus') {
-  if(locked || folder?.mode!=='design')return;
-  const count=artItems().length;
-  if(!count){msg(target,'Crie uma arte antes de publicar.');return;}
-  if(!confirm('Publicar a pasta “'+folder.name+'” e todas as suas artes para a empresa?'))return;
-  const result=await withStatus('Preparando a pasta…',async()=>{
-    if(dirty)await save();
-    const folderId=folder.id;
-    await refresh();
-    const batch=byKind('art').filter(item=>item.parent===folderId), pending=[];
-    if(!batch.length)throw new Error('A pasta não tem artes para publicar.');
-    for(const [index,item] of batch.entries()){
-      if(approvals.some(record=>record.art===item.id&&record.version===item.version))continue;
-      msg(target,'Preparando '+(index+1)+' de '+batch.length+' · '+item.name,true);
-      try{
-        const opened=await api('open',{id:item.id});
-        pending.push({item:opened.art,png:await makePNG(opened.doc)});
-      }catch(error){throw new Error(item.name+' · '+error.message);}
-    }
-    let sent=0;
-    try{
-      for(const [index,{item,png}] of pending.entries()){
-        msg(target,'Publicando '+(index+1)+' de '+pending.length+' · '+item.name,true);
-        const publication=await api('publish',{id:item.id,version:item.version,base64:await data64(png)});
-        approvals=approvals.filter(record=>record.id!==publication.id);approvals.push(publication);sent++;
-      }
-    }catch(error){throw new Error(sent+' de '+pending.length+' atualizadas. '+error.message+' Você pode tentar novamente.');}
-    if(view==='folder')renderDesk();
-    else renderArtList();
-    return {total:batch.length,sent};
-  },target);
-  if(result)msg(target,result.sent?'Pasta publicada · '+result.total+' artes disponíveis no portal.':'As '+result.total+' artes da pasta já estão publicadas.');
-}
-$('undo').onclick=()=>undo(history,future);$('redo').onclick=()=>undo(future,history);
-$('newArt').onclick=newArtDialog;
-$('backFolder').onclick=()=>go('folder');
-$('saveArt').onclick=async()=>{
-  if(folder.mode==='template') {
-    await withStatus('Salvando modelo…',saveAndPublish,'studioStatus',false);
-  } else if(await withStatus('Salvando arte…',save,'studioStatus'))msg('studioStatus','Arte salva.');
-};
-$('downloadArt').onclick=()=>withStatus('Exportando PNG…',async()=>download(await makePNG(),doc.title+'.png'),'studioStatus');
-$('publishArt').onclick=()=>publishFolder();
-$('removeArt').onclick=()=>{if(art&&!locked)removeContent(art);};
-$('personalize').onclick=async()=>{if(await maybeSave())customizeDialog([art]);};
-$('deleteSelection').onclick=deleteSelection;
-$('clearSelection').onclick=()=>{selectItems([]);renderUI();};
-canvas.ondblclick=()=>{if(selection().length===1)editCanvasText(currentLayer());};
-document.addEventListener('pointerdown',event=>{
-  if(view!=='studio'||!selection().length||drawing||$('formDialog').open)return;
-  if(!event.target.closest('.tools,.workbar,.canvas-frame,.stage-tools,#design-formDialog')){
-    if(!$('inlineText').hidden)$('inlineText').blur();
-    selectItems([]);renderUI();
-  }
-});
-$('zoom').onchange=fit;
-new ResizeObserver(fit).observe($('stage'));
-for(const [id,key] of [['artTitle','title'],['caption','caption'],['pageBackground','background'],['pageBrandColor','backgroundSlot']]){
-  $(id).onchange=()=>change(()=>{doc[key]=$(id).value;if(key==='background'){doc.backgroundSlot='';$('pageBrandColor').value='';}});
-}
-$('addImage').onclick=()=>pickUpload();$('chooseImage').onclick=()=>imageDialog();
-const gallery=[
-  ['Texto','Texto','text',{text:'Aa',fontRole:'',font:'Georgia'}],
-  ['Subtítulo','Texto','text',{text:'Abc',fontRole:'body',size:48,bold:false,h:160}],
-  ...Object.entries(shapeNames).map(([type,label])=>[label,['gradient','glow','softShadow'].includes(type)?'Efeitos':'Formas',type,{}]),
-  ['Espaço de foto','Imagem','image',{slot:'photo',label:'Foto principal'}],
-  ['Logo do kit','Imagem','image',{slot:'logo',fit:'contain',label:'Logotipo',w:260,h:170}],
-  ['Fundo com foto','Imagem','image',{slot:'photo',label:'Foto de fundo'},true]
-];
-function drawGallery(){
-  const category=$('elementCategory').value;
-  const cards=gallery.filter(item=>!category||item[1]===category).map(([label,,type,props,background])=>{
-    const tile=button('',()=>{
-      if(!doc || locked)return;
-      if(background){
-        change(()=>{
-          const item=layer('image',{...props,x:0,y:0,w:doc.width,h:doc.height});
-          doc.layers.unshift(item);selectItems([item]);
-        });
-      }else addLayer(type,type==='text'&&label==='Texto'?{}:props);
-    },'element-card');
-    tile.title='Adicionar '+label;
-    const preview=node('canvas');preview.width=152;preview.height=103;preview.setAttribute('aria-hidden','true');
-    const p=preview.getContext('2d');
-    const sample=layer(type,{...props,x:23,y:16,w:106,h:type==='line'?10:69});
-    if(type==='line')sample.y=46;
-    if(type==='text')Object.assign(sample,{x:13,y:10,w:126,h:82,size:label==='Texto'?60:37,align:'center'});
-    if(type==='image'){sample.asset='';sample.slot='';sample.label=props.slot==='logo'?'LOGO':'FOTO';}
-    drawLayer(p,sample,true,defaultKit);
-    tile.append(preview,node('span',label));return tile;
-  });
-  $('tools').replaceChildren(...cards);
-}
-$('elementCategory').onchange=drawGallery;
-drawGallery();
-for(const [id,view] of [['navHome','home'],['navBrands','brands'],['navTemplates','templates'],['navApprovals','approvals']])$(id).onclick=async()=>{
-  if(!await maybeSave())return;
-  doc=null;art=null;setView(view);
-  if(view==='approvals'||view==='home')await withStatus('Atualizando…',async()=>{await refresh();renderDesk();});
-};
-window.addEventListener('keydown',event=>{
-  if(view!=='studio'||locked||$('formDialog').open||event.target.matches('input,textarea,select,[contenteditable=true]'))return;
-  const modifier=event.ctrlKey||event.metaKey,key=event.key.toLowerCase();
-  if(modifier&&key==='z'){event.preventDefault();event.shiftKey?undo(future,history):undo(history,future);return;}
-  if(modifier&&key==='s'){event.preventDefault();$('saveArt').click();return;}
-  if(!selection().length)return;
-  if(modifier&&key==='c'&&!window.getSelection()?.toString()){event.preventDefault();centerSelection();return;}
-  if(modifier&&key==='d'){event.preventDefault();duplicateSelection();return;}
-  if(modifier&&key==='g'){event.preventDefault();groupSelected(event.shiftKey);return;}
-  if(modifier&&(key==='l'||key==='r')){event.preventDefault();alignSelection(key==='l'?'left':'right');return;}
-  if(event.key==='Escape'){selectItems([]);renderUI();return;}
-  if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();deleteSelection();return;}
-  const offset={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
-  if(offset&&editableSelection().length){event.preventDefault();const step=event.shiftKey?10:1;change(()=>editableSelection().forEach(item=>{item.x+=offset[0]*step;item.y+=offset[1]*step;}));}
-});
-window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
-$('closeDialog').onclick=()=>$('formDialog').close();
-$('formDialog').addEventListener('cancel',event=>{if($('closeDialog').disabled)event.preventDefault();});
-document.fonts?.ready.then(queueRender);
-async function saveAndPublish() {
-  await save();
-  const images=doc.layers.filter(layer=>!layer.hidden && layer.type==='image');
-  if(!images.some(layer=>layer.slot==='photo')) {
-    msg('studioStatus','Rascunho salvo. Adicione um espaço de foto para publicar na galeria.');
-    return;
-  }
-  if(images.some(layer=>!layer.slot && !layer.asset)) {
-    msg('studioStatus','Rascunho salvo. Preencha as imagens fixas ou marque-as como substituíveis.');
-    return;
-  }
-  let published;
-  try { published=await api('model:publish',{id:art.id,version:art.version}); }
-  catch(error){throw new Error('Rascunho salvo. Falha ao publicar: '+error.message);}
-  modelIndex=modelIndex.filter(entry=>entry.parent!==art.id);modelIndex.push(published);
-  msg('studioStatus','Modelo salvo na galeria · '+published.count+' foto(s).');
-  renderArtList();
-}
-$('withdrawModel').onclick=()=>withStatus('Retirando modelo…',async()=>{
-  await api('model:withdraw',{id:art.id});
-  modelIndex=modelIndex.filter(entry=>entry.parent!==art.id);
-  msg('studioStatus','Modelo retirado do portal.');
-},'studioStatus',false);
-
-const surface = document.getElementById('designPanel');
-function setPanel(open) {
-  surface.hidden=!open;
-  document.getElementById('photoPanel').hidden=open;
-  const [photoRules,designRules]=document.getElementById('maxStyles').sheet.cssRules;
-  photoRules.media.mediaText=open?'not all':'all';
-  designRules.media.mediaText=open?'all':'not all';
-}
-window.maxDesign = {
-  async open(key,section) {
-    if (!await maybeSave()) return false;
-    accessKey=key;
-    if (!indexReady) await refresh();
-    $('app').hidden=false;
-    setPanel(true);
-    setView(section);
-    return true;
-  },
-  async close() {
-    if(!await maybeSave())return false;
-    doc=null;art=null;folder=null;view='templates';
-    setPanel(false);
-    return true;
-  },
-  reset() {
-    for(const entry of images.values())entry.image.then(bitmap=>bitmap.close(),()=>{});
-    images.clear();duotoneCache.clear();indexReady=false;previewDocs.clear();
-    records=[];approvals=[];modelIndex=[];doc=null;art=null;folder=null;accessKey='';view='templates';
-    $('desk').replaceChildren();
-  }
-};
-})();
-;
-(()=>{
-
-'use strict';
-const $ = id => document.getElementById(id);
-const controls = [
-  ['exposure','Exposição',-2,2,.05], ['contrast','Contraste',-100,100,1],
-  ['highlights','Altas luzes',-100,100,1], ['shadows','Sombras',-100,100,1],
-  ['temperature','Temperatura',-100,100,1], ['tint','Matiz',-100,100,1],
-  ['saturation','Saturação',-100,100,1], ['vibrance','Vibrância',-100,100,1],
-  ['sharpness','Nitidez',0,100,1], ['vignette','Vinheta',0,100,1],
-  ['fade','Pretos foscos',0,100,1], ['grain','Granulação',0,100,1]
-];
-const neutral = Object.fromEntries(controls.map(([key]) => [key,0]));
-const initial = () => ({tone:{...neutral}, preset:'Original',angle:0,flip:false,crop:''});
-const scenes = {
-  'Dia e sol': [
-    ['Sol suave',{highlights:-33,shadows:20,contrast:-8,vibrance:10}],
-    ['Cores vivas',{contrast:16,highlights:-25,shadows:15,saturation:9,vibrance:24}],
-    ['Contraluz',{exposure:.2,highlights:-43,shadows:55,contrast:-10}]
-  ],
-  'Tarde e pôr do sol': [
-    ['Hora dourada',{temperature:34,highlights:-25,shadows:14,vibrance:17,vignette:12}],
-    ['Fim de tarde',{temperature:15,tint:15,contrast:13,highlights:-34,shadows:18}],
-    ['Pôr do sol intenso',{temperature:28,tint:13,contrast:19,highlights:-35,vibrance:28}]
-  ],
-  'Noite e eventos': [
-    ['Noite equilibrada',{exposure:.35,shadows:38,highlights:-30,saturation:-8}],
-    ['Palco e LED',{highlights:-48,shadows:23,tint:-18,saturation:-16,vibrance:9}],
-    ['Cidade à noite',{exposure:.15,contrast:15,temperature:-17,highlights:-35,vignette:16}]
-  ],
-  'Ambiente interno': [
-    ['Luz amarela',{temperature:-38,tint:8,exposure:.15,shadows:20}],
-    ['Fluorescente',{tint:36,temperature:9,saturation:-9,shadows:16}],
-    ['Janela suave',{highlights:-39,shadows:35,contrast:-6,vibrance:11}]
-  ],
-  'Nublado e sombra': [
-    ['Sombra aberta',{exposure:.2,temperature:22,shadows:30,vibrance:12}],
-    ['Nublado vivo',{contrast:21,temperature:12,vibrance:24,highlights:-22}]
-  ],
-  'Retrato e estúdio': [
-    ['Retrato suave',{contrast:-12,highlights:-22,shadows:20,temperature:8,saturation:-6}],
-    ['Editorial',{contrast:18,highlights:-15,shadows:10,saturation:-14,sharpness:12}],
-    ['Preto e branco',{saturation:-100,contrast:16,highlights:-20,shadows:14}]
-  ]
-};
-Object.entries({
-  'Dia e sol': [
-    ['Sol de praia',{highlights:-47,shadows:28,temperature:-8,vibrance:25}],
-    ['Branco luminoso',{exposure:.24,highlights:-26,shadows:23,contrast:-17,saturation:-8}],
-    ['Verde natural',{highlights:-19,shadows:13,tint:5,temperature:9,vibrance:29}],
-    ['Sol cinematográfico',{highlights:-36,contrast:24,temperature:17,saturation:-16,vignette:14}],
-    ['Fachada nítida',{highlights:-29,shadows:23,contrast:11,sharpness:28}]
-  ],
-  'Tarde e pôr do sol': [
-    ['Âmbar',{exposure:.08,temperature:43,tint:8,highlights:-30,saturation:-9}],
-    ['Crepúsculo rosa',{temperature:13,tint:27,highlights:-24,shadows:21,contrast:-8}],
-    ['Fim de tarde pastel',{exposure:.19,contrast:-21,temperature:15,tint:8,saturation:-15}],
-    ['Hora azul',{temperature:-31,tint:11,highlights:-22,shadows:26,vibrance:18}],
-    ['Silhueta',{contrast:28,shadows:-42,highlights:-35,temperature:21,vibrance:22}]
-  ],
-  'Noite e eventos': [
-    ['Flash de festa',{highlights:-44,shadows:22,contrast:12,temperature:8}],
-    ['Neon urbano',{temperature:-19,tint:18,contrast:22,vibrance:32,highlights:-23}],
-    ['Luz de vela',{exposure:.22,temperature:27,highlights:-31,shadows:29,saturation:-12}],
-    ['Evento elegante',{exposure:.18,shadows:32,highlights:-31,saturation:-22,contrast:7}],
-    ['Noturno em P&B',{saturation:-100,exposure:.16,shadows:21,contrast:24,vignette:22}]
-  ],
-  'Ambiente interno': [
-    ['LED frio',{temperature:24,tint:7,highlights:-25,shadows:24}],
-    ['Luz mista',{temperature:-12,tint:19,saturation:-12,highlights:-31,shadows:24}],
-    ['Interior branco',{exposure:.18,highlights:-37,shadows:25,saturation:-19,contrast:-5}],
-    ['Restaurante',{temperature:8,tint:9,highlights:-28,shadows:26,vignette:15}],
-    ['Ambiente clean',{exposure:.22,temperature:-7,shadows:28,contrast:-13,vibrance:13}]
-  ],
-  'Nublado e sombra': [
-    ['Cinza cinematográfico',{contrast:20,shadows:7,saturation:-25,temperature:-11,vignette:10}],
-    ['Verde suave',{contrast:-12,temperature:10,tint:-9,vibrance:18,highlights:-14}],
-    ['Céu frio',{temperature:-21,highlights:-34,shadows:21,vibrance:20}],
-    ['Sombra quente',{temperature:32,tint:6,exposure:.21,contrast:8,shadows:21}],
-    ['Depois da chuva',{contrast:26,highlights:-26,shadows:12,vibrance:27,sharpness:16}]
-  ],
-  'Retrato e estúdio': [
-    ['Pele quente',{temperature:17,tint:8,highlights:-20,saturation:-12,contrast:-7}],
-    ['Estúdio luminoso',{exposure:.24,contrast:-8,highlights:-29,shadows:23}],
-    ['Retrato clássico',{contrast:17,highlights:-22,shadows:10,vignette:17,sharpness:10}],
-    ['Retrato pastel',{contrast:-22,exposure:.2,highlights:-17,tint:9,saturation:-20}],
-    ['P&B suave',{saturation:-100,contrast:-8,shadows:26,highlights:-23}]
-  ]
-}).forEach(([scene,options]) => scenes[scene].push(...options));
-Object.entries({
-  'Dia e sol': [
-    ['Natural',{highlights:-29,shadows:19,vibrance:16},'Lightroom'],
-    ['Vivid · Vívido',{contrast:13,highlights:-35,shadows:14,vibrance:34,saturation:8},'Lightroom'],
-    ['A6',{contrast:-14,highlights:-23,temperature:5,saturation:-13,fade:12,grain:6},'VSCO'],
-    ['C1',{temperature:13,tint:-7,vibrance:31,saturation:14,highlights:-22},'VSCO'],
-    ['Clarendon',{contrast:24,highlights:10,shadows:10,temperature:-13,vibrance:22},'Instagram'],
-    ['Lark',{exposure:.12,temperature:-18,saturation:-6,vibrance:16,highlights:-13},'Instagram'],
-    ['Pop',{contrast:11,shadows:17,vibrance:19,sharpness:14},'Snapseed'],
-    ['Portrait · Retrato',{contrast:-10,highlights:-20,shadows:21,temperature:7,saturation:-7},'Snapseed']
-  ],
-  'Noite e eventos': [
-    ['HB2',{exposure:.12,contrast:26,temperature:-26,saturation:-17,highlights:-22},'VSCO'],
-    ['M5',{exposure:-.12,contrast:8,temperature:14,saturation:-23,fade:14,vignette:17},'VSCO'],
-    ['High Contrast · Alto contraste',{contrast:40,highlights:-18,shadows:-19,sharpness:11},'Lightroom'],
-    ['Matte · Fosco',{fade:36,contrast:-17,shadows:14,saturation:-16,highlights:-17},'Lightroom'],
-    ['Juno',{temperature:15,tint:10,vibrance:30,contrast:15,highlights:-19},'Instagram'],
-    ['Moon',{saturation:-100,contrast:23,shadows:19,highlights:-22,fade:8},'Instagram'],
-    ['Vintage',{temperature:26,tint:7,contrast:16,fade:13,grain:21,vignette:17},'Tezza'],
-    ['Mood',{temperature:8,tint:13,shadows:-16,saturation:-24,grain:13,vignette:25},'Tezza']
-  ],
-  'Coringas': [
-    ['A4',{temperature:17,contrast:-8,saturation:-15,fade:12},'VSCO'],
-    ['G3',{temperature:12,tint:6,highlights:-19,shadows:18,vibrance:8},'VSCO'],
-    ['Auto · Automático',null,'Referência Lightroom'],
-    ['Aden',{contrast:-23,temperature:-4,tint:12,saturation:-25,fade:19},'Instagram'],
-    ['Gingham',{contrast:-19,temperature:8,saturation:-20,fade:22},'Instagram'],
-    ['Dust',{temperature:11,fade:14,saturation:-13,grain:36},'PREQUEL'],
-    ['Cinema',{contrast:21,temperature:-8,tint:9,highlights:-21,vignette:17,grain:13},'PREQUEL']
-  ]
-}).forEach(([scene,options]) => (scenes[scene] ||= []).push(...options));
-
-const autoPreset = 'Auto · Automático';
-function autoTone(image) {
-  const sample = document.createElement('canvas');
-  sample.width = sample.height = 56;
-  const ctx = sample.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(image,0,0,56,56);
-  const data = ctx.getImageData(0,0,56,56).data;
-  const histogram = new Uint32Array(256);
-  let count = 0, sum = 0;
-  for (let i=0;i<data.length;i+=4) {
-    if (data[i+3] < 128) continue;
-    const light = Math.round(data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722);
-    histogram[light]++; count++; sum += light;
-  }
-  if (!count) return {...neutral};
-  let cumulative = 0, low = 0, median = 0, high = 255;
-  for (let i=0;i<256;i++) {
-    cumulative += histogram[i];
-    if (cumulative < count*.1) low = i;
-    if (cumulative < count*.5) median = i;
-    if (cumulative >= count*.93) { high = i; break; }
-  }
-  const light = (median+sum/count)/2;
-  const target = clamp(Math.log2(120/Math.max(light,26)), -.65,.85);
-  return {...neutral,exposure:Math.round(target*20)/20,
-    highlights:Math.round(clamp((218-high)*.9,-37,18)),
-    shadows:Math.round(clamp((51-low)*.9,-12,41)),
-    contrast:Math.round(clamp((150-(high-low))*.15,-18,24)),
-    vibrance:8};
-}
-
-async function applyAutoBatch() {
-  const results = new Map();
-  const targets = [...photos];
-  importing = true; refreshControls();
-  try {
-    for (const [index,photo] of targets.entries()) {
-      status('Ajuste automático · '+(index+1)+' de '+targets.length);
-      const image = await new Promise((resolve,reject) => {
-        const preview = new Image();
-        preview.onload = () => resolve(preview);
-        preview.onerror = () => reject(new Error('Não foi possível ler a miniatura de '+photo.file.name));
-        preview.src = photo.thumb;
-      });
-      results.set(photo,autoTone(image));
-    }
-    edit(targets,state => state,photo => ({preset:autoPreset,tone:results.get(photo)}));
-  } catch (error) {
-    importing = false; refreshControls(); status(error.message); return;
-  }
-  importing = false; refreshControls(); status('Ajuste automático calculado em '+targets.length+' foto(s).');
-}
-
-const photos = [], undoStack = [], redoStack = [], sliders = new Map();
-let previewFailed = false;
-let active = null, comparing = false, frame = 0, source = null, previewToken = 0;
-let catalogFrame = 0, catalogKey = '', catalogSource = null;
-let importing = false, exporting = false, cancelled = false;
-const canvas = $('canvas'), stage = $('stage');
-const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
-const status = message => $('status').textContent = message;
-
-
-
-let cloudKey = '', currentProject = null, projects = [], projectFilter = 'all';
-let projectBusy = false, projectListBusy = false, projectToFinish = null, pendingCreate = null;
-let dirty = new Set(), saveJob = null, saveTimer = 0, saveInFlight = null, syncMessage = '';
-let syncConflict = false, queuedExport = null;
-let cachedOriginal = null;
-const activeUploads = new Map();
-
-function uuid() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6]&15)|64; bytes[8] = (bytes[8]&63)|128;
-  const hex = [...bytes].map(value => value.toString(16).padStart(2,'0')).join('');
-  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
-}
-
-async function cloud(action,fields={}) {
-  const response = await requestMAX(APPS_SCRIPT_URL,{action:'photo:'+action,key:cloudKey,...fields});
-  if (!response?.ok) {
-    const error = new Error(response?.error || 'Não foi possível concluir a operação.');
-    error.code = response?.code;
-    throw error;
-  }
-  return response.data;
-}
-
-function note(id,message,working=false) {
-  const element = $(id);
-  element.classList.toggle('busy',working);
-  element.textContent = message;
-}
-
-function humanDate(date) {
-  if (!date) return '';
-  return new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(date));
-}
-
-let companies = [], selectedCompany = null;
-function drawProjects() {
-  const container = $('projects');
-  $('deskTitle').textContent = selectedCompany?.name || 'Empresas';
-  $('backCompanies').hidden = !selectedCompany;
-  $('newProject').hidden = !selectedCompany;
-  const filters = document.querySelector('.home-filters');
-  filters.hidden = !selectedCompany;
-  if (!selectedCompany) {
-    const cards = companies.map(company => {
-      const button = document.createElement('button');
-      button.className = 'project-card company-card';
-      const albums=projects.filter(album=>album.company===company.id);
-      const latest=[...albums].sort((a,b)=>String(b.created).localeCompare(String(a.created))).find(album=>album.cover);
-      const cover=document.createElement('span');cover.className='project-cover';
-      if(latest){
-        const image=document.createElement('img');image.src=latest.cover;image.alt='';image.decoding='async';cover.append(image);
-      } else cover.textContent='Sem fotos';
-      const caption=document.createElement('strong');caption.textContent=company.name+' · '+albums.length+' álbuns';
-      button.append(cover,caption);
-      button.onclick = () => { selectedCompany = company; projectFilter = 'all'; updateFilters(); };
-      return button;
-    });
-    if (!cards.length) {
-      const message = document.createElement('p');
-      message.textContent = 'Cadastre o primeiro mensalista em Cadastros e chaves.';
-      cards.push(message);
-    }
-    container.replaceChildren(...cards);
-    return;
-  }
-  const visible = projects.filter(project => project.company === selectedCompany.id).filter(project => projectFilter === 'all' ||
-    (projectFilter === 'exported' ? !!project.exported : !project.exported));
-  const cards = visible.map(project => {
-    const card = document.createElement('article'); card.className = 'project-card';
-    const open = document.createElement('button'); open.className = 'project-open';
-    open.disabled = projectBusy || project.state === 'Finalizando';
-    open.onclick = () => openProject(project);
-    const cover = document.createElement('div'); cover.className = 'project-cover';
-    if (project.cover) {
-      const image = document.createElement('img'); image.src = project.cover; image.alt = ''; image.loading = 'eager'; image.decoding = 'async';
-      cover.append(image);
-    } else cover.textContent = 'Sem fotos';
-    const caption = document.createElement('div'); caption.className = 'project-caption';
-    const name = document.createElement('strong'); name.textContent = project.name; name.title = project.name;
-    const detail = document.createElement('small');
-    const state = project.state === 'Finalizando' ? 'Exclusão pendente' : project.exported ? 'Publicado' : 'Em edição';
-    detail.textContent = project.count+' '+(project.count === 1 ? 'foto' : 'fotos')+' · '+state;
-    const date = document.createElement('small');
-    date.textContent = project.exported ? project.exportFormat+' · '+humanDate(project.exported) : humanDate(project.created);
-    caption.append(name,detail,date); open.append(cover,caption);
-    const menu = document.createElement('details'); menu.className = 'project-menu';
-    const trigger = document.createElement('summary'); trigger.textContent = '⋯'; trigger.setAttribute('aria-label','Opções de '+project.name);
-    const finish = document.createElement('button'); finish.textContent = 'Excluir álbum'; finish.disabled = projectBusy;
-    finish.onclick = () => {
-      menu.open = false; projectToFinish = project;
-      $('finishName').textContent = '“'+project.name+'”';
-      note('finishNote',''); $('finishDialog').showModal();
-    };
-    menu.append(trigger,finish); card.append(open,menu);
-    return card;
-  });
-  if (!cards.length && !projectBusy && !projectListBusy) {
-    const empty = document.createElement('p'); empty.className = 'muted';
-    empty.textContent = projectFilter === 'all' ? 'Nenhum álbum cadastrado.' : 'Nenhum álbum nesta categoria.';
-    cards.push(empty);
-  }
-  container.replaceChildren(...cards);
-}
-
-function updateDeskControls() {
-  for (const id of ['reloadHome','logout','newProject']) $(id).disabled = projectBusy || projectListBusy;
-  drawProjects();
-}
-
-async function listProjects() {
-  projectListBusy = true;
-  updateDeskControls();
-  note('homeNote','Carregando álbuns…',true);
-  try {
-    ({albums:projects,companies} = await cloud('list'));
-    note('homeNote','');
-  } catch (error) { note('homeNote',error.message); }
-  finally { projectListBusy = false; updateDeskControls(); }
-}
-
-function showDesk(loggedIn) {
-  $('desk').hidden = false; $('editorTop').hidden = true; $('editor').hidden = true;
-  $('loginBox').hidden = loggedIn; $('homeBox').hidden = !loggedIn;
-  $('maxDashboard').hidden = !loggedIn;
-  $('photoDeskBrand').hidden = loggedIn;
-  if (loggedIn) drawProjects();
-}
-
-const REMEMBER_LOGIN_KEY = 'max-estudio.login:' + APPS_SCRIPT_URL;
-
-function savedLogin() {
-  try { return localStorage.getItem(REMEMBER_LOGIN_KEY) || ''; }
-  catch { return ''; }
-}
-
-function rememberKey(key) {
-  try {
-    if (key) localStorage.setItem(REMEMBER_LOGIN_KEY,key);
-    else localStorage.removeItem(REMEMBER_LOGIN_KEY);
-    return true;
-  } catch { return false; }
-}
-
-function login(event) {
-  event.preventDefault();
-  return signIn($('key').value,$('rememberLogin').checked);
-}
-
-async function signIn(key,remember,restoring=false) {
-  if (!key || $('loginButton').disabled) return;
-  cloudKey = key;
-  const controls = [$('key'),$('rememberLogin'),$('loginButton')];
-  controls.forEach(control => control.disabled = true);
-  note('loginNote',restoring ? 'Restaurando seu acesso…' : 'Conectando ao seu estúdio…',true);
-  try {
-    ({albums:projects,companies} = await cloud('list'));
-    try { sessionStorage.setItem('max-estudio-admin',key); } catch {}
-    const stored = rememberKey(remember ? key : '');
-    $('key').value = '';
-    note('loginNote',''); showDesk(true);
-    if (remember && !stored) note('homeNote','O navegador bloqueou o salvamento do login.');
-  } catch (error) {
-    cloudKey = '';
-    if (restoring && error.code === 'AUTH') {
-      rememberKey('');
-      $('rememberLogin').checked = false;
-      note('loginNote','A chave salva não é mais válida. Digite sua chave atual.');
-    } else {
-      if (restoring) $('key').value = key;
-      note('loginNote',error.message);
-    }
-  } finally { controls.forEach(control => control.disabled = false); }
-}
-
-function fromRemote(item,file) {
-  const edits = item.edits || initial();
-  return {id:item.id,file:file || {name:item.name,type:item.type},local:!!file,width:item.width,height:item.height,
-    thumb:item.thumb,edits:{...initial(),...edits,tone:{...neutral,...edits.tone}},version:item.version};
-}
-
-function fileBase64(file) {
-  return new Promise((resolve,reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(',')[1]);
-    reader.onerror = () => reject(new Error('Falha ao ler '+file.name));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function photoFile(photo) {
-  if (photo.local) return photo.file;
-  if (cachedOriginal?.id === photo.id) return cachedOriginal.file;
-  const id = currentProject?.id;
-  if (!id) throw new Error('Abra o álbum para acessar o original.');
-  const response = await cloud('original',{id,photoId:photo.id});
-  const decoded = atob(response.base64);
-  const bytes = Uint8Array.from(decoded,char => char.charCodeAt(0));
-  const file = new File([bytes],photo.file.name,{type:response.type});
-  if (currentProject?.id === id) cachedOriginal = {id:photo.id,file};
-  return file;
-}
-
-async function uploadPhoto(project,file,photoId) {
-  if (file.size > 20*1024*1024) throw new Error('arquivo acima de 20 MB');
-  const image = await bitmap(file);
-  let thumb,width,height;
-  try { thumb = thumbnail(image); width = image.width; height = image.height; }
-  finally { image.close(); }
-  const extension = file.name.split('.').pop().toLowerCase();
-  const inferred = {jpg:'jpeg',jpeg:'jpeg',png:'png',webp:'webp',avif:'avif',gif:'gif',bmp:'bmp',tiff:'tiff'}[extension] || 'jpeg';
-  const type = file.type.startsWith('image/') ? file.type : 'image/'+inferred;
-  return fromRemote(await cloud('upload',{id:project.id,photoId,name:file.name,type,width,height,thumb,
-    base64:await fileBase64(file)}),file);
-}
-
-function uploadEntries(files,matching) {
-  const occurrences = new Map();
-  return files.map(file => {
-    const signatureBase = JSON.stringify([file.name,file.size,file.lastModified]);
-    const occurrence = (occurrences.get(signatureBase) || 0)+1;
-    occurrences.set(signatureBase,occurrence);
-    const signature = signatureBase+'#'+occurrence;
-    const old = matching?.get(signature);
-    const entry = old || {id:uuid(),finished:false};
-    matching?.set(signature,entry);
-    return {file,entry};
-  });
-}
-
-async function uploadBatch(project,entries,onProgress,onSuccess) {
-  const failures = [];
-  for (const [index,{file,entry}] of entries.entries()) {
-    if (entry.finished) continue;
-    onProgress(index+1,entries.length,file.name);
-    try {
-      const result = await uploadPhoto(project,file,entry.id);
-      entry.finished = true;
-      onSuccess(result);
-    } catch (error) { failures.push(file.name+' · '+error.message); }
-  }
-  onProgress(entries.length,entries.length,'');
-  return failures;
-}
-
-async function createProject(event) {
-  event.preventDefault();
-  if (projectBusy) return;
-  const name = $('projectName').value.trim(), files = [...$('projectFiles').files];
-  if (!name || !files.length) { note('createNote','Preencha o nome e escolha as fotos.'); return; }
-  if (!pendingCreate) pendingCreate = {id:uuid(),name,entries:uploadEntries(files)};
-  projectBusy = true; updateDeskControls();
-  const options = ['projectName','projectFiles','createButton','closeCreate'];
-  options.forEach(id => $(id).disabled = true);
-  const progress = $('createProgress');
-  progress.hidden = false; progress.max = pendingCreate.entries.length; progress.value = 0;
-  $('createButton').textContent = 'Salvando…';
-  note('createNote','Criando o álbum…',true);
-  try {
-    const project = await cloud('create',{id:pendingCreate.id,name:pendingCreate.name,company:selectedCompany.id});
-    const failures = await uploadBatch(project,pendingCreate.entries,(index,total,filename) => {
-      progress.value = filename ? index-1 : index;
-      if (filename) note('createNote','Enviando '+index+' de '+total+' · '+filename,true);
-    },() => {});
-    if (failures.length) {
-      note('createNote','Algumas fotos não foram enviadas. Você pode tentar novamente ou abrir o álbum para completar depois. '+failures.join(' | '));
-      $('createButton').textContent = 'Tentar fotos pendentes';
-      await listProjects();
-      return;
-    }
-    pendingCreate = null;
-    $('createDialog').close(); $('createForm').reset();
-    projectFilter = 'all'; updateFilters();
-    await listProjects();
-  } catch (error) { note('createNote',error.message); $('createButton').textContent = 'Tentar novamente'; }
-  finally {
-    projectBusy = false; updateDeskControls();
-    options.forEach(id => $(id).disabled = false);
-    if (pendingCreate) { $('projectName').disabled = true; $('projectFiles').disabled = true; }
-  }
-}
-
-async function openProject(project) {
-  if (projectBusy || projectListBusy) return;
-  projectBusy = true; updateDeskControls();
-  $('maxLoadingText').textContent='Abrindo '+project.name+'…';$('maxLoading').hidden=false;
-  note('homeNote','Abrindo '+project.name+'…',true);
-  try {
-    const loaded = [];
-    let offset = 0;
-    do {
-      const page = await cloud('open',{id:project.id,offset});
-      loaded.push(...page.photos.map(item => fromRemote(item)));
-      offset = page.next;
-      if (offset !== null) note('homeNote','Carregando galeria · '+loaded.length+' fotos…',true);
-    } while (offset != null);
-    currentProject = project;
-    if(!project.cover && loaded[0]?.thumb)project.cover=loaded[0].thumb;
-    photos.push(...loaded);
-    $('currentName').textContent = project.name;
-    $('proofTitle').value = project.name;
-    $('scope').value = 'one'; $('zoom').value = 'fit';
-    $('angle').value = '0';
-    showPanel(true);
-    $('desk').hidden = true; $('editorTop').hidden = false; $('editor').hidden = false;
-    refreshGallery(); refreshControls(); updateSync();
-    if (photos.length) await selectPhoto(photos[0]);
-    else status('Adicione fotos a este álbum.');
-    note('homeNote','');
-  } catch (error) { note('homeNote',error.message); }
-  finally { $('maxLoading').hidden=true; projectBusy = false; updateDeskControls(); refreshControls(); }
-}
-
-function updateSync() {
-  const pending = dirty.size || saveJob || queuedExport;
-  const badge = $('syncState');
-  badge.textContent = syncMessage || (pending ? 'Alterações pendentes' : 'Sincronizado');
-  badge.classList.toggle('busy',!!saveInFlight && !syncConflict);
-  $('retrySave').hidden = !syncMessage || !!saveInFlight;
-  $('retrySave').textContent = syncConflict ? 'Recarregar' : 'Tentar salvar';
-}
-
-function markDirty(changes) {
-  if (!currentProject || !changes.length) return;
-  for (const {photo} of changes) dirty.add(photo);
-  updateSync();
-  clearTimeout(saveTimer);
-  if (!syncConflict) saveTimer = setTimeout(flushSave,850);
-}
-
-async function flushSave() {
-  clearTimeout(saveTimer);
-  if (saveInFlight) return saveInFlight;
-  if (!currentProject || syncConflict) return false;
-  if (!dirty.size && !saveJob && !queuedExport) return true;
-  const id = currentProject.id;
-  syncMessage = '';
-  saveInFlight = (async () => {
-    try {
-      while (dirty.size || saveJob) {
-        if (!saveJob) {
-          const batch = [...dirty].slice(0,100);
-          for (const photo of batch) dirty.delete(photo);
-          saveJob = {batch,operation:uuid(),patches:batch.map(photo => ({id:photo.id,version:photo.version,edits:photo.edits}))};
-        }
-        const versions = await cloud('save',{id,operation:saveJob.operation,patches:saveJob.patches});
-        for (const photo of saveJob.batch) photo.version = versions.find(item => item.id === photo.id).version;
-        saveJob = null;
-      }
-      while (queuedExport) {
-        const job = queuedExport;
-        await cloud('exported',{id,format:job.format,operation:job.operation});
-        if (queuedExport === job) queuedExport = null;
-      }
-      return true;
-    } catch (error) {
-      syncConflict = error.code === 'CONFLICT' || error.code === 'MISSING';
-      syncMessage = error.message;
-      return false;
-    }
-  })();
-  updateSync();
-  const result = await saveInFlight;
-  saveInFlight = null; updateSync();
-  if (result && (dirty.size || queuedExport)) return flushSave();
-  return result;
-}
-
-function registerExport(format) {
-  if (!currentProject) return;
-  queuedExport = {format,operation:uuid()};
-  flushSave();
-}
-
-async function leaveEditor(discard=false) {
-  if (projectBusy || exporting || importing || !currentProject) return;
-  projectBusy = true; refreshControls();
-  try {
-    if (!discard && !(await flushSave())) { status('Os ajustes precisam ser sincronizados antes de voltar.'); return; }
-    clearTimeout(saveTimer);
-    currentProject = null; cachedOriginal = null; activeUploads.clear();
-    dirty.clear(); saveJob = null; queuedExport = null; syncConflict = false; syncMessage = '';
-    photos.length = undoStack.length = redoStack.length = 0;
-    await selectPhoto(null);
-    showPanel(true); showDesk(true); await listProjects();
-  } finally { projectBusy = false; updateDeskControls(); refreshControls(); }
-}
-
-async function finishProject(event) {
-  event.preventDefault();
-  if (!projectToFinish || projectBusy) return;
-  projectBusy = true; updateDeskControls();
-  $('finishButton').disabled = $('closeFinish').disabled = true;
-  note('finishNote','Excluindo álbum…',true);
-  try {
-    await cloud('delete',{id:projectToFinish.id});
-    projectToFinish = null;
-    $('finishDialog').close();
-    await listProjects();
-  } catch (error) { note('finishNote',error.message); }
-  finally {
-    projectBusy = false; updateDeskControls();
-    $('finishButton').disabled = $('closeFinish').disabled = false;
-  }
-}
-
-function updateFilters() {
-  for (const button of document.querySelectorAll('[data-project-filter]')) {
-    button.setAttribute('aria-pressed',String(button.dataset.projectFilter === projectFilter));
-  }
-  drawProjects();
-}
-
-function setupCloud() {
-  $('loginForm').onsubmit = login;
-  $('reloadHome').onclick = listProjects;
-  const message = $('maxMessage');
-  const loading = $('maxLoading');
-  const labels={openPhotos:'Abrindo álbuns…',openDesigns:'Abrindo modelos…',openCompanies:'Abrindo empresas e chaves…'};
-  const choose = id => {
-    for(const item of ['openPhotos','openDesigns','openCompanies']) {
-      if(item===id) $(item).setAttribute('aria-current','page');
-      else $(item).removeAttribute('aria-current');
-    }
-  };
-  for(const [id,section] of [['openPhotos',''],['openDesigns','templates'],['openCompanies','brands']]) {
-    $(id).onclick=async()=>{
-      if(projectBusy || projectListBusy || importing || exporting)return;
-      message.textContent='';
-      $('maxLoadingText').textContent=labels[id];
-      loading.hidden=false;
-      try {
-        if(section && currentProject) {
-          await leaveEditor();
-          if(currentProject)return;
-        }
-        if(!section && currentProject) { await leaveEditor(); return; }
-        projectBusy=true;updateDeskControls();
-        const opened=section ? await window.maxDesign.open(cloudKey,section) : await window.maxDesign.close();
-        if(opened) {
-          choose(id);
-          if(!section) {
-            drawProjects();
-            void listProjects();
-          }
-        }
-      } catch(error){message.textContent=error.message;}
-      finally{loading.hidden=true;projectBusy=false;updateDeskControls();}
-    };
-  }
-  $('logout').onclick = async () => {
-    if(currentProject) {await leaveEditor();if(currentProject)return;}
-    if(!await window.maxDesign.close())return;
-    choose('openPhotos');
-    message.textContent='';
-    window.maxDesign.reset();
-    const cleared = rememberKey('');
-    cloudKey = ''; projects = []; companies = []; selectedCompany = null; pendingCreate = null;
-    try { sessionStorage.removeItem('max-estudio-admin'); } catch {}
-    $('key').value = ''; $('rememberLogin').checked = false;
-    note('loginNote',cleared ? '' : 'O navegador impediu apagar o login salvo. Limpe os dados deste site.');
-    showDesk(false);
-  };
-  $('newProject').onclick = () => {
-    if (!pendingCreate) {
-      $('createForm').reset(); $('createProgress').hidden = true;
-      $('projectName').disabled = $('projectFiles').disabled = false;
-      $('createButton').textContent = 'Salvar álbum';
-      note('createNote','');
-    }
-    $('createDialog').showModal();
-  };
-  $('closeCreate').onclick = () => {
-    if (pendingCreate && !confirm('Fechar a importação? As fotos já enviadas ficam salvas no álbum.')) return;
-    pendingCreate = null; $('createDialog').close();
-  };
-  $('closeFinish').onclick = () => $('finishDialog').close();
-  $('createDialog').addEventListener('cancel',event => { event.preventDefault(); if (!projectBusy) $('closeCreate').click(); });
-  $('finishDialog').addEventListener('cancel',event => { if (projectBusy) event.preventDefault(); });
-  $('deliver').onclick = publishAlbum;
-  $('publishDismiss').onclick=()=>$('publishProgress').close();
-  $('publishProgress').addEventListener('cancel',event=>{if(exporting)event.preventDefault();});
-  $('createForm').onsubmit = createProject;
-  $('finishForm').onsubmit = finishProject;
-  $('homeBack').onclick = () => leaveEditor();
-  $('retrySave').onclick = async () => {
-    if (!syncConflict) { await flushSave(); return; }
-    if (!confirm('Recarregar os dados do servidor e descartar os ajustes locais que ainda não foram sincronizados?')) return;
-    const project = currentProject;
-    await leaveEditor(true);
-    const latest = projects.find(item => item.id === project.id);
-    if (latest) await openProject(latest);
-  };
-  for (const button of document.querySelectorAll('[data-project-filter]')) button.onclick = () => {
-    projectFilter = button.dataset.projectFilter; updateFilters();
-  };
-  showDesk(false);
-  let transient = '';
-  try { transient = sessionStorage.getItem('max-estudio-admin') || ''; } catch {}
-  const key = savedLogin() || transient;
-  if (key) {
-    $('rememberLogin').checked = !!savedLogin();
-    return signIn(key,!!savedLogin(),true);
-  }
-}
-
-function bitmap(file) {
-  return createImageBitmap(file, {imageOrientation:'from-image'});
-}
-
-function geometry(width,height,edits) {
-  const radians = edits.angle * Math.PI / 180;
-  const cosine = Math.abs(Math.cos(radians)), sine = Math.abs(Math.sin(radians));
-  const fullWidth = width * cosine + height * sine;
-  const fullHeight = width * sine + height * cosine;
-  const ratio = Number(edits.crop);
-  return {
-    radians,
-    width: Math.max(1,Math.ceil((ratio ? Math.min(fullWidth,fullHeight*ratio) : fullWidth)-1e-8)),
-    height: Math.max(1,Math.ceil((ratio ? Math.min(fullHeight,fullWidth/ratio) : fullHeight)-1e-8))
-  };
-}
-
-function grade(ctx,out,width,height,tone,scale) {
-  if (Object.values(tone).every(value => value === 0)) return;
-  const exposure = 2 ** tone.exposure, contrast = 1 + tone.contrast * .008;
-  const saturation = 1 + tone.saturation / 100;
-  const warmth = tone.temperature * .45, tint = tone.tint * .26;
-  const sharpen = tone.sharpness * .006;
-  const fade = tone.fade*.005, grain = tone.grain*.15;
-  const radius = Math.max(1, Math.round(scale));
-  for (let start = 0; start < height; start += 128) {
-    const rows = Math.min(128,height-start);
-    const from = Math.max(0,start-radius), end = Math.min(height,start+rows+radius);
-    // Read neighbouring rows from the untouched source canvas.
-    const input = ctx.getImageData(0,from,width,end-from).data;
-    const strip = ctx.createImageData(width,rows);
-    const output = strip.data;
-    for (let row=0; row<rows; row++) {
-      const y = row+start, iy = y-from;
-      for (let x=0; x<width; x++) {
-        const i = (iy*width+x)*4, j = (row*width+x)*4;
-        const alpha = input[i+3];
-        output[j+3] = alpha;
-        if (!alpha) continue;
-        let r=input[i],g=input[i+1],b=input[i+2];
-        const luminance = (r*.2126+g*.7152+b*.0722)/255;
-        const lift = tone.shadows*.85*(1-luminance)**3 + tone.highlights*.85*luminance**3;
-        const intensity = saturation * (1 + tone.vibrance*.009*(1-(Math.max(r,g,b)-Math.min(r,g,b))/255));
-        const vignette = 1-tone.vignette*.007*clamp(((x/width-.5)**2+(y/height-.5)**2-.04)*2.2,0,1);
-        const gray = (r*.2126+g*.7152+b*.0722)*exposure;
-        r = (gray+(r*exposure-gray)*intensity-127.5)*contrast+127.5+lift+warmth+tint;
-        g = (gray+(g*exposure-gray)*intensity-127.5)*contrast+127.5+lift-tint;
-        b = (gray+(b*exposure-gray)*intensity-127.5)*contrast+127.5+lift-warmth+tint;
-        if (sharpen) {
-          const neighbours = [
-            (iy*width+Math.max(0,x-radius))*4, (iy*width+Math.min(width-1,x+radius))*4,
-            (Math.max(0,y-radius)-from)*width*4+x*4, (Math.min(height-1,y+radius)-from)*width*4+x*4
-          ];
-          for (const n of neighbours) {
-            if (!input[n+3]) continue;
-            r += (input[i]-input[n])*sharpen;
-            g += (input[i+1]-input[n+1])*sharpen;
-            b += (input[i+2]-input[n+2])*sharpen;
-          }
-        }
-        let noise = 0;
-        if (grain) {
-          const hash = Math.imul(x+397,73856093) ^ Math.imul(y+101,19349663);
-          noise = (((Math.imul(hash ^ (hash >>> 15),0x45d9f3b) >>> 16) / 65535)-.5)*grain*2;
-        }
-        output[j] = (r+fade*Math.max(0,68-r)+noise)*vignette;
-        output[j+1] = (g+fade*Math.max(0,68-g)+noise)*vignette;
-        output[j+2] = (b+fade*Math.max(0,68-b)+noise)*vignette;
-      }
-    }
-    out.putImageData(strip,0,start);
-  }
-}
-
-function render(target,image,edits,scale=1,background=false) {
-  const width = image.width*scale, height = image.height*scale;
-  const frame = geometry(width,height,edits);
-  target.width = frame.width; target.height = frame.height;
-  const graded = Object.values(edits.tone).some(Boolean);
-  const original = graded ? document.createElement('canvas') : target;
-  original.width = frame.width; original.height = frame.height;
-  const ctx = original.getContext('2d',{willReadFrequently:graded});
-  ctx.imageSmoothingQuality = 'high';
-  ctx.save();
-  ctx.translate(frame.width/2,frame.height/2);
-  ctx.rotate(frame.radians);
-  ctx.scale(edits.flip ? -1 : 1,1);
-  ctx.drawImage(image,-width/2,-height/2,width,height);
-  ctx.restore();
-  const out = target.getContext('2d');
-  if (graded) {
-    try { grade(ctx,out,frame.width,frame.height,edits.tone,scale); }
-    finally { original.width = original.height = 1; }
-  }
-  if (background) {
-    out.globalCompositeOperation = 'destination-over';
-    out.fillStyle = '#ffffff';
-    out.fillRect(0,0,target.width,target.height);
-    out.globalCompositeOperation = 'source-over';
-  }
-}
-
-function schedulePreview() {
-  cancelAnimationFrame(frame);
-  frame = requestAnimationFrame(() => {
-    if (!active || !source) return;
-    const edits = comparing ? initial() : active.edits;
-    const full = geometry(source.width,source.height,edits);
-    const zoom = $('zoom').value;
-    const fit = Math.min((stage.clientWidth-34)/full.width,(stage.clientHeight-34)/full.height,1);
-    const displayScale = zoom === 'fit' ? Math.max(.02,fit) : Number(zoom);
-    const renderScale = Math.min(1,displayScale*devicePixelRatio,1900/Math.max(full.width,full.height));
-    render(canvas,source,edits,renderScale);
-    canvas.style.width = Math.max(1,Math.round(full.width*displayScale))+'px';
-    canvas.style.height = Math.max(1,Math.round(full.height*displayScale))+'px';
-  });
-}
-
-function refreshGallery() {
-  $('count').textContent = photos.length + (photos.length === 1 ? ' foto' : ' fotos');
-  $('galleryEmpty').hidden = photos.length > 0;
-  const entries = photos.map(photo => {
-    const button = document.createElement('button');
-    button.className = 'photo'; button.title = photo.file.name;
-    button.setAttribute('aria-current',String(photo === active));
-    const img = document.createElement('img');
-    img.alt = ''; img.src = photo.thumb; img.loading = 'lazy';
-    const label = document.createElement('span'); label.textContent = photo.file.name;
-    button.append(img,label);
-    button.onclick = () => selectPhoto(photo);
-    return button;
-  });
-  $('gallery').replaceChildren(...entries);
-}
-
-function refreshControls() {
-  document.querySelectorAll('[data-needs-photo]').forEach(button => button.disabled = !active || exporting || importing || projectBusy);
-  $('homeBack').disabled = exporting || importing || projectBusy;
-  for (const button of $('gallery').children) button.disabled = exporting || importing || projectBusy;
-  $('undo').disabled ||= !undoStack.length;
-  $('redo').disabled ||= !redoStack.length;
-  $('previous').disabled ||= photos.indexOf(active)<=0;
-  $('next').disabled ||= !active || photos.indexOf(active)>=photos.length-1;
-  $('import').disabled = importing || exporting || projectBusy;
-  $('start').disabled = importing || exporting || projectBusy;
-  $('export').disabled ||= importing;
-  $('proof').disabled ||= importing;
-  $('empty').hidden = !!active;
-  canvas.hidden = !active || !source;
-  $('photoLoading').hidden = !active || !!source || previewFailed;
-  $('compare').textContent = comparing ? 'Ver edição' : 'Ver original';
-  $('compare').setAttribute('aria-pressed',String(comparing));
-  const edits = active ? active.edits : initial();
-  $('presetEmpty').hidden = !!source;
-  $('presets').hidden = !source;
-  scheduleCatalog();
-  $('presetName').textContent = edits.preset;
-  $('crop').value = edits.crop;
-  for (const [key,{input,output}] of sliders) {
-    input.value = edits.tone[key];
-    output.value = edits.tone[key];
-  }
-  for (const button of $('presets').children) {
-    button.disabled = !catalogSource || exporting || importing || projectBusy;
-    const selected = button.dataset.preset === edits.preset;
-    button.classList.toggle('active',selected);
-    button.setAttribute('aria-pressed',String(selected));
-  }
-  if (active && source) {
-    const size = geometry(active.width,active.height,comparing ? initial() : edits);
-    status(active.file.name + ' · ' + size.width + ' × ' + size.height + ' px' + (comparing ? ' · Original' : ''));
-  }
-  schedulePreview();
-}
-
-async function selectPhoto(photo) {
-  if (active === photo && (source || !photo)) return;
-  active = photo; comparing = false; previewFailed = false;
-  const token = ++previewToken;
-  source?.close(); source = null; catalogSource = null;
-  refreshGallery(); refreshControls();
-  if (!photo) { status('Pronto para importar'); return; }
-  status('Abrindo ' + photo.file.name + '…');
-  try {
-    const image = await bitmap(await photoFile(photo));
-    if (token !== previewToken) { image.close(); return; }
-    source = image;
-    catalogSource = document.createElement('canvas');
-    const scale = Math.min(1,200/Math.max(image.width,image.height));
-    catalogSource.width = Math.max(1,Math.round(image.width*scale));
-    catalogSource.height = Math.max(1,Math.round(image.height*scale));
-    catalogSource.getContext('2d').drawImage(image,0,0,catalogSource.width,catalogSource.height);
-    refreshControls();
-  } catch (error) {
-    if (token === previewToken) { previewFailed = true; refreshControls(); status('Não foi possível abrir '+photo.file.name+' · '+error.message); }
-  }
-}
-
-function thumbnail(image,max=100) {
-  const thumb = document.createElement('canvas');
-  const scale = Math.min(1,max/Math.max(image.width,image.height));
-  thumb.width = Math.max(1,Math.round(image.width*scale));
-  thumb.height = Math.max(1,Math.round(image.height*scale));
-  thumb.getContext('2d').drawImage(image,0,0,thumb.width,thumb.height);
-  let result = thumb.toDataURL('image/jpeg',.8);
-  for (let quality=.7; result.length>24000 && quality>=.2; quality-=.1) {
-    result = thumb.toDataURL('image/jpeg',quality);
-  }
-  return result;
-}
-
-async function importPhotos(files) {
-  if (!currentProject || !files.length || importing || exporting || projectBusy) return;
-  importing = true; refreshControls();
-  let imported = 0;
-  const entries = uploadEntries(files,activeUploads);
-  const failures = await uploadBatch(currentProject,entries,(index,total,filename) => {
-    if (filename) status('Enviando '+index+' de '+total+' · '+filename+'…');
-  },photo => {
-    if (!photos.some(item => item.id === photo.id)) { photos.push(photo); imported++; }
-  });
-  for (const [signature,entry] of activeUploads) if (entry.finished) activeUploads.delete(signature);
-  if (!active && photos.length) await selectPhoto(photos[0]);
-  importing = false; refreshGallery(); refreshControls();
-  status(imported+' foto(s) importada(s)'+(failures.length ? ' · '+failures.join(' | ') : ''));
-}
-
-function record(changes) {
-  if (!changes.length) return;
-  undoStack.push(changes);
-  if (undoStack.length > 60) undoStack.shift();
-  redoStack.length = 0;
-  markDirty(changes);
-}
-
-function edit(targets,update,perPhoto) {
-  if (!active || exporting || projectBusy) return;
-  const changes = targets.map(photo => {
-    const before = photo.edits, after = perPhoto ? {...before,...perPhoto(photo)} : update(before);
-    photo.edits = after;
-    return {photo,before,after};
-  });
-  record(changes.filter(({before,after}) => JSON.stringify(before) !== JSON.stringify(after)));
-  comparing = false; refreshControls();
-}
-
-function history(from,to,key) {
-  if (exporting || !from.length) return;
-  const changes = from.pop();
-  for (const change of changes) change.photo.edits = change[key];
-  to.push(changes);
-  markDirty(changes);
-  comparing = false; refreshControls();
-}
-
-function scheduleCatalog() {
-  if (!active || !catalogSource || $('catalog').hidden) return;
-  const {angle,flip,crop} = active.edits;
-  const key = JSON.stringify([active.id,$('scene').value,angle,flip,crop]);
-  if (key === catalogKey) return;
-  cancelAnimationFrame(catalogFrame);
-  catalogFrame = requestAnimationFrame(() => {
-    if (!catalogSource || $('catalog').hidden) return;
-    const surface = document.createElement('canvas');
-    for (const card of $('presets').children) {
-      const tile = card.firstElementChild;
-      if (!tile) continue;
-      render(surface,catalogSource,{angle,flip,crop,tone:card.previewTone || autoTone(catalogSource)},1);
-      const ctx = tile.getContext('2d');
-      ctx.fillStyle = '#303030';
-      ctx.fillRect(0,0,tile.width,tile.height);
-      const fit = Math.min(tile.width/surface.width,tile.height/surface.height);
-      const width = surface.width*fit, height = surface.height*fit;
-      ctx.drawImage(surface,(tile.width-width)/2,(tile.height-height)/2,width,height);
-    }
-    catalogKey = key;
-  });
-}
-
-function showPresets() {
-  catalogKey = '';
-  const entries = [['Original',{}],...scenes[$('scene').value]];
-  $('presets').replaceChildren(...entries.map(([name,adjustments,reference]) => {
-    const button = document.createElement('button');
-    const tile = document.createElement('canvas');
-    tile.width = 192; tile.height = 144;
-    tile.setAttribute('aria-hidden','true');
-    const label = document.createElement('span');
-    label.textContent = name;
-    if (reference) {
-      const credit = document.createElement('small'); credit.textContent = reference;
-      label.append(credit);
-    }
-    button.append(tile,label);
-    button.dataset.preset = name;
-    const tone = adjustments === null ? null : {...neutral,...adjustments};
-    button.previewTone = tone;
-    button.onclick = () => {
-      if (!catalogSource) return;
-      edit([active],state => ({...state,preset:name,tone:tone ? {...tone} : autoTone(catalogSource)}));
-    };
-    return button;
-  }));
-  refreshControls();
-}
-
-function showPanel(catalogVisible) {
-  $('catalog').hidden = !catalogVisible;
-  $('adjustments').hidden = catalogVisible;
-  $('catalogTab').setAttribute('aria-pressed',String(catalogVisible));
-  $('adjustTab').setAttribute('aria-pressed',String(!catalogVisible));
-  scheduleCatalog();
-}
-
-function setupSliders() {
-  for (const [key,title,min,max,step] of controls) {
-    const label = document.createElement('label');
-    label.className = 'slider';
-    const name = document.createElement('span'); name.textContent = title;
-    const output = document.createElement('output');
-    const input = document.createElement('input');
-    Object.assign(input,{type:'range',min,max,step});
-    input.dataset.needsPhoto = '';
-    label.append(name,output,input);
-    $('sliders').append(label);
-    sliders.set(key,{input,output});
-    let pending = null;
-    input.oninput = () => {
-      if (!active || exporting) return;
-      if (!pending || pending.photo !== active) pending = {photo:active,before:active.edits};
-      active.edits = {...active.edits,preset:'Personalizado',tone:{...active.edits.tone,[key]:Number(input.value)}};
-      comparing = false; refreshControls();
-    };
-    const commit = () => {
-      if (!pending) return;
-      record([{...pending,after:pending.photo.edits}]);
-      pending = null; refreshControls();
-    };
-    input.onchange = commit;
-    input.onblur = commit;
-  }
-}
-
-function transforms() { return $('scope').value === 'all' ? photos : [active]; }
-function rotate(delta) {
-  edit(transforms(),state => ({...state,angle:((state.angle+delta)%360+360)%360}));
-}
-
 const checksumTable = Uint32Array.from({length:256},(_,index) => {
   let crc = index;
   for (let bit=0;bit<8;bit++) crc = crc&1 ? 0xedb88320 ^ (crc>>>1) : crc>>>1;
@@ -2270,374 +301,715 @@ class ZipArchive {
   }
 }
 
-async function encode(photo,type,quality) {
-  const image = await bitmap(await photoFile(photo)), target = document.createElement('canvas');
-  try {
-    render(target,image,photo.edits,1,type === 'image/jpeg');
-    const blob = await new Promise(resolve => target.toBlob(resolve,type,quality));
-    if (!blob || blob.type !== type) throw new Error('O navegador não conseguiu gerar o arquivo nas dimensões e no formato escolhidos.');
-    return blob;
-  } finally {
-    image.close();
-    target.width = target.height = 1;
+let items=[], mode='design', folderId='', epoch=0, previewId=0;
+const cache=new Map();
+const modes={design:'Conteúdos',image:'Imagens',document:'Documentos'};
+const root=$('portalItems');
+const assetKey=item=>item.id+':'+(item.version || 0);
+function clearCache(){
+  epoch++;
+  for(const job of cache.values())job.then(({url})=>URL.revokeObjectURL(url),()=>{});
+  cache.clear();
+}
+function getFile(item){
+  const id=assetKey(item);
+  if(!cache.has(id)){
+    const job=api('download',{id:item.id,version:item.version}).then(record=>{
+      const blob=asBlob(record);
+      return {url:URL.createObjectURL(blob),blob,name:record.name};
+    }).catch(error=>{if(cache.get(id)===job)cache.delete(id);throw error;});
+    cache.set(id,job);
+  }
+  return cache.get(id);
+}
+const imageQueue=[];
+let loadingImages=0;
+function queuePreview(item,image,loading){
+  const job={item,image,loading,epoch};
+  imageQueue.push(job);
+  drainPreviews();
+}
+function drainPreviews(){
+  while(loadingImages<3 && imageQueue.length){
+    const job=imageQueue.shift();
+    if(!job.image.isConnected || job.epoch!==epoch)continue;
+    loadingImages++;
+    (async()=>{
+      try{
+        const result=await getFile(job.item);
+        if(!job.image.isConnected || job.epoch!==epoch)return;
+        job.image.src=result.url;
+        await job.image.decode();
+        if(job.epoch!==epoch || !job.image.isConnected)return;
+        job.loading.hidden=true;
+        job.image.hidden=false;
+      }catch{
+        if(job.epoch===epoch && job.image.isConnected)job.loading.textContent='Prévia indisponível. Atualize para tentar novamente.';
+      }finally{loadingImages--;drainPreviews();}
+    })();
   }
 }
-
-function downloadFile(blob,name) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url; link.download = name;
-  document.body.append(link);
-  link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url),60000);
+function status(item){
+  if(item.kind!=='publication')return item.type;
+  return item.approved?'Aprovada':'Aguardando aprovação';
 }
-
-function exportName(file,extension,used,stripExtension=true) {
-  const stem = stripExtension ? file.name.replace(/\.[^.]+$/,'') : file.name;
-  const base = stem.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/[. ]+$/,'').slice(0,180) || 'foto';
-  let name = base+'-editada.'+extension;
-  for (let number=2;used.has(name.toLowerCase());number++) name = base+'-editada-'+number+'.'+extension;
-  used.add(name.toLowerCase());
-  return name;
-}
-
-async function exportPhotos(event) {
-  event.preventDefault();
-  if (exporting || !active) return;
-  exporting = true; cancelled = false;
-  const zip = $('exportScope').value === 'all' ? new ZipArchive() : null;
-  const targets = zip ? [...photos] : [active];
-  const type = $('format').value, quality = Number($('quality').value)/100;
-  const extension = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[type];
-  const used = new Set(), progress = $('progress');
-  const options = [$('download'),$('closeExport'),$('format'),$('exportScope'),$('quality')];
-  options.forEach(control => control.disabled = true);
-  $('cancel').hidden = false; $('cancel').disabled = false;
-  progress.hidden = false; progress.max = targets.length; progress.value = 0;
-  refreshControls();
-  try {
-    for (const [index,photo] of targets.entries()) {
-      $('exportNote').textContent = 'Processando '+(index+1)+' de '+targets.length+' · '+photo.file.name;
-      await new Promise(resolve => setTimeout(resolve,30));
-      if (cancelled) break;
-      let blob;
-      try { blob = await encode(photo,type,quality); }
-      catch (error) { throw new Error(photo.file.name+' · '+error.message); }
-      if (cancelled) break;
-      const name = exportName(photo.file,extension,used);
-      if (zip) await zip.add(name,blob);
-      else downloadFile(blob,name);
-      progress.value = index+1;
+function render(){
+  imageQueue.length=0;
+  const previews=[];
+  for(const control of document.querySelectorAll('[data-mode]'))control.classList.toggle('active',control.dataset.mode===mode);
+  root.replaceChildren();
+  const grid=node('div',null,folderId?'grid material-grid':'grid');
+  if(!folderId){
+    const folders=items.filter(item=>item.kind==='folder'&&item.mode===mode);
+    for(const folder of folders){
+      const card=node('article',null,'card stack');
+      const count=items.filter(item=>item.parent===folder.id).length;
+      card.append(node('h3',folder.name),node('small',count+' '+(count===1?'item':'itens')),button('Abrir pasta',()=>{folderId=folder.id;render();}));
+      grid.append(card);
     }
-    if (!cancelled && zip) downloadFile(zip.finish(),exportName({name:currentProject.name},'zip',new Set(),false));
-    if (!cancelled) registerExport(zip ? 'ZIP' : 'Foto individual');
-    $('exportNote').textContent = cancelled ? 'Exportação cancelada.' : 'Download iniciado.';
-  } catch (error) { $('exportNote').textContent = error.message; }
-  finally {
-    exporting = false; $('cancel').hidden = true;
-    options.forEach(control => control.disabled = false);
-    refreshControls();
+    root.append(node('h2',modes[mode],'title'));
+    if(!folders.length)root.append(node('p','Nenhuma pasta disponível nesta seção.','muted'));
+  }else{
+    const folder=items.find(item=>item.id===folderId);
+    const heading=node('div',null,'title row');
+    heading.append(button('← Pastas',()=>{folderId='';render();}),node('h2',folder?.name||modes[mode]));root.append(heading);
+    const visible=items.filter(item=>item.parent===folderId);
+    for(const item of visible)grid.append(materialCard(item,previews));
+    if(!visible.length)root.append(node('p',mode==='design'?'As artes aparecem aqui quando a MAX publicar.':'Nenhum arquivo nesta pasta.','muted'));
+  }
+  root.append(grid);
+  for(const entry of previews)queuePreview(...entry);
+}
+function materialCard(item,previews){
+  const panel=node('article',null,'card stack material-card'),isImage=item.type.startsWith('image/');
+  if(isImage){
+    const layout=item.kind==='publication'?(item.height===1920?' story':' feed'):'';
+    const preview=button('',()=>openPreview(item),'material-preview'+layout);
+    preview.setAttribute('aria-label','Ampliar '+item.name);
+    const image=node('img');image.alt=item.name;image.hidden=true;
+    const loading=node('span','Carregando prévia…','status');
+    preview.append(image,loading);previews.push([item,image,loading]);
+    panel.append(preview);
+  }
+  panel.append(node('h3',item.name),node('small',item.kind==='publication'?format(item.height)+' · Versão '+item.version:item.type),
+    node('span',status(item),'badge'+(item.approved?' approved':'')));
+  if(item.caption){
+    const caption=node('section',null,'material-caption stack');
+    caption.append(node('h3','Legenda'),node('p',companyCaption(item.caption),'caption'),
+      button('Copiar legenda',async()=>{
+        try{await copyText(companyCaption(item.caption));msg('appStatus','Legenda copiada.');}
+        catch(error){msg('appStatus',error.message);}
+      },'mini'));
+    panel.append(caption);
+  }
+  if(item.approved)panel.append(node('small',date(item.approved)));
+  const controls=node('div',null,'row');
+  controls.append(button('Baixar',()=>saveFile(item,'appStatus')));
+  if(item.kind==='publication')controls.append(button('Ver e aprovar',()=>openPreview(item),'primary'));
+  else if(isImage)controls.append(button('Ampliar',()=>openPreview(item)));
+  panel.append(controls);
+  return panel;
+}
+async function saveFile(item,target){
+  msg(target,'Preparando o arquivo…',true);
+  try{const record=await getFile(item);download(record.blob,record.name);msg(target,'Download iniciado.');}
+  catch(error){msg(target,error.message);}
+}
+async function loadMaterials(){
+  const result=await api('list');
+  clearCache();items=result;
+  if(folderId&&!items.some(item=>item.id===folderId))folderId='';
+  $('companyName').textContent=session.company.name;render();
+}
+async function openPreview(item){
+  const revision=++previewId;
+  $('previewName').textContent=item.name;
+  $('large').hidden=true;$('large').removeAttribute('src');$('large').alt=item.name;
+  $('previewCaption').hidden=!item.caption;$('previewCaption').textContent=companyCaption(item.caption);
+  $('previewActions').replaceChildren(button('Baixar original publicado',()=>saveFile(item,'previewStatus')));
+  if(item.caption)$('previewActions').append(button('Copiar legenda',async()=>{try{await copyText(companyCaption(item.caption));msg('previewStatus','Legenda copiada.');}catch(error){msg('previewStatus',error.message);}}));
+  const approve=item.kind==='publication'&&!item.approved?button('Aprovar esta versão',()=>approveVersion(item,revision),'primary'):null;
+  if(approve){approve.disabled=true;$('previewActions').append(approve);}
+  if(!$('previewDialog').open)$('previewDialog').showModal();
+  msg('previewStatus','Carregando prévia…',true);
+  try{
+    const image=await getFile(item);
+    if(revision!==previewId)return;
+    $('large').src=image.url;$('large').hidden=false;
+    if(approve)approve.disabled=false;
+    msg('previewStatus',item.approved?'Aprovada por '+item.approvedBy+' · '+date(item.approved):'');
+  }catch(error){if(revision===previewId)msg('previewStatus',error.message);}
+}
+async function approveVersion(item,revision){
+  if(!confirm('Aprovar “'+item.name+'”, versão '+item.version+'?'))return;
+  const button=$('previewActions').lastElementChild;button.disabled=true;
+  msg('previewStatus','Registrando aprovação…',true);
+  try{
+    const approved=await api('approve',{id:item.id,version:item.version});
+    items=items.map(record=>record.id===approved.id?approved:record);render();
+    if(revision===previewId)await openPreview(approved);
+  }catch(error){
+    if(revision===previewId){button.disabled=false;msg('previewStatus',error.message);}
   }
 }
-
-function watermark(target,text) {
-  const ctx = target.getContext('2d');
-  const size = Math.min(target.width,target.height);
-  const diagonal = Math.hypot(target.width,target.height);
-  ctx.save();
-  ctx.translate(target.width/2,target.height/2);
-  ctx.rotate(-Math.PI/6);
-  const rowSize = Math.max(10,size*.039);
-  ctx.font = '700 '+rowSize+'px system-ui,sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const interval = Math.max(diagonal/38,size*.33,Math.min(ctx.measureText(text).width,size*.65)+size*.085);
-  const rowHeight = Math.max(28,diagonal/38,size*.19);
-  ctx.lineWidth = Math.max(1,rowSize*.06);
-  ctx.strokeStyle = 'rgba(0,0,0,.47)';
-  ctx.fillStyle = 'rgba(255,255,255,.52)';
-  for (let row=-Math.ceil(diagonal/rowHeight);row<=Math.ceil(diagonal/rowHeight);row++) {
-    for (let column=-Math.ceil(diagonal/interval);column<=Math.ceil(diagonal/interval);column++) {
-      const x = (column+(Math.abs(row)%2)*.5)*interval;
-      const y = row*rowHeight;
-      ctx.strokeText(text,x,y,size*.65);
-      ctx.fillText(text,x,y,size*.65);
+for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>{
+  mode=button.dataset.mode;folderId='';render();
+};
+$('previewClose').onclick=()=>$('previewDialog').close();
+$('previewDialog').addEventListener('close',()=>{previewId++;});
+const paletteNames = ['Cor principal','Cor secundária','Cor de destaque','Cor de base'];
+const state = {album:null,photos:[],next:null,selected:new Set(),catalog:null,kit:null,editor:null};
+const photoMap = () => new Map(state.photos.map(photo => [photo.id,photo]));
+const file = (album,id) => api('portal:photo',{album,id}).then(asBlob);
+const setBusy = (control,value) => { control.disabled=value; };
+const label = (text,field) => {
+  const el=node('label',text,'field');el.append(field);return el;
+};
+const colorInputs = colors => colors.map((color,i)=>{
+  const control=node('input');control.type='color';control.value=color;
+  return {control,field:label(paletteNames[i],control)};
+});
+function openDialog(dialog) {
+  if (!dialog.open) dialog.showModal();
+}
+async function run(control,status,work) {
+  if(control?.disabled)return;
+  if(control)setBusy(control,true);
+  const overlay=control?.id!=='suggestModels' && !control?.closest('dialog') && !document.querySelector('dialog[open]');
+  if(overlay)$('portalWait').hidden=false;
+  msg(status,'Carregando…',true);
+  try { await work(); msg(status,''); }
+  catch(error){msg(status,error.message);}
+  finally{if(overlay)$('portalWait').hidden=true;if(control)setBusy(control,false);}
+}
+async function load() {
+  [state.catalog]=await Promise.all([api('portal:catalog'),loadMaterials()]);
+  $('materials').hidden=!items.some(item=>item.kind==='folder');
+  state.kit=state.catalog.kit;
+  $('companyName').textContent=session.company.name;
+  showAlbums();
+}
+const albumPages=new Map();
+function firstPage(album){
+  const key=album.id+':'+album.updated;
+  if(!albumPages.has(key))albumPages.set(key,api('portal:album',{album:album.id,offset:0}).catch(error=>{albumPages.delete(key);throw error;}));
+  return albumPages.get(key);
+}
+async function loadCovers(entries){
+  for(const [album,cover] of entries){
+    if(!cover.isConnected)continue;
+    try{
+      const {photos}=await firstPage(album);
+      if(photos[0] && cover.isConnected){
+        const image=node('img');image.alt='';image.src=photos[0].thumb;cover.replaceChildren(image);
+      }else cover.textContent='Sem fotos';
+    }catch{cover.textContent='Capa indisponível';}
+  }
+}
+function showAlbums() {
+  state.album=null;state.selected.clear();state.photos=[];state.next=null;
+  $('storeView').hidden=true;navActive('navAlbums');msg('appStatus','');msg('albumStatus','');
+  $('materialsView').hidden=true;
+  $('albumsView').hidden=false;$('albumView').hidden=true;
+  const covers=[];
+  $('albums').replaceChildren(...state.catalog.albums.map(album=>{
+    const launch=button('',()=>run(launch,'appStatus',()=>openAlbum(album)),'album-card');
+    const cover=node('span','Carregando capa…','album-cover');
+    const copy=node('span',null,'album-copy');
+    copy.append(node('strong',album.name),node('small',album.count+' fotos · '+date(album.updated)));
+    launch.append(cover,copy);covers.push([album,cover]);
+    return launch;
+  }));
+  $('emptyAlbums').hidden=!!state.catalog.albums.length;
+  void loadCovers(covers);
+}
+async function openAlbum(album) {
+  const page=await firstPage(album);
+  state.album=album;state.photos=page.photos;state.next=page.next;state.selected.clear();
+  $('materialsView').hidden=true;
+  $('albumsView').hidden=true;$('albumView').hidden=false;$('albumTitle').textContent=album.name;
+  renderPhotos();
+  if(pendingModel)msg('albumStatus','Escolha '+pendingModel.model.count+' foto(s) para '+pendingModel.model.name+'.');
+}
+function renderSelection() {
+  const count=state.selected.size;
+  $('selectedCount').textContent=count===0?'Selecione fotos':count===1?'1 foto selecionada':count+' fotos selecionadas';
+  $('downloadSelected').disabled=!count;$('suggestModels').disabled=pendingModel ? count!==pendingModel.model.count : !count;
+  $('suggestModels').textContent=pendingModel?'Aplicar ao modelo':'Escolher design';
+}
+function renderPhotos() {
+  $('photos').replaceChildren(...state.photos.map(photo=>{
+    const card=node('article',null,'photo-card');
+    const cover=button('',()=>viewPhoto(photo),'photo-cover');
+    cover.setAttribute('aria-label','Visualizar '+photo.name);
+    const image=node('img');image.src=photo.thumb;image.alt='';image.loading='lazy';
+    cover.append(image);
+    const select=node('input');select.type='checkbox';select.checked=state.selected.has(photo.id);
+    select.onchange=()=>{if(select.checked)state.selected.add(photo.id);else state.selected.delete(photo.id);renderSelection();};
+    const caption=node('label',null,'photo-caption');caption.append(select,node('span',photo.name));
+    card.append(cover,caption);return card;
+  }));
+  $('morePhotos').hidden=state.next===null;
+  renderSelection();
+}
+async function viewPhoto(photo) {
+  const album=state.album.id, dialog=$('photoDialog');
+  $('photoTitle').textContent=photo.name;$('photoLarge').hidden=true;$('photoQuality').hidden=false;
+  $('photoUse').onclick=()=>{dialog.close();showModels([photo.id]);};
+  $('photoDownload').onclick=()=>run($('photoDownload'),'photoStatus',async()=>download(await file(album,photo.id),photo.name));
+  openDialog(dialog);msg('photoStatus','Carregando foto…',true);
+  const token=Symbol();viewPhoto.token=token;
+  try{
+    const blob=await file(album,photo.id);
+    if(!dialog.open || viewPhoto.token!==token)return;
+    const url=URL.createObjectURL(blob);
+    try{
+      const image=new Image();image.src=url;await image.decode();
+      if(!dialog.open || viewPhoto.token!==token){URL.revokeObjectURL(url);return;}
+      $('photoLarge').src=url;$('photoLarge').hidden=false;$('photoQuality').hidden=true;msg('photoStatus','');
+      dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+    }catch(error){URL.revokeObjectURL(url);throw error;}
+  }catch(error){
+    if(dialog.open && viewPhoto.token===token){$('photoQuality').hidden=true;msg('photoStatus',error.message);}
+  }
+}
+async function downloadSelection() {
+  const album=state.album, names=photoMap(), selected=[...state.selected];
+  if (selected.length===1) {
+    const id=selected[0];download(await file(album.id,id),names.get(id).name);return;
+  }
+  const archive=new ZipArchive();
+  for(const [index,id] of selected.entries()){
+    msg('albumStatus','Baixando '+(index+1)+' de '+selected.length+'…',true);
+    await archive.add(String(index+1).padStart(3,'0')+'-'+safeName(names.get(id).name),await file(album.id,id));
+  }
+  download(archive.finish(),album.name+'.zip');
+}
+function bitmapBlob(blob) { return createImageBitmap(blob); }
+async function loadBitmap(key,fetchBlob) {
+  if(images.get(key)?.bitmap)return;
+  const bitmap=await bitmapBlob(await fetchBlob());
+  const old=images.get(key);
+  if(old)bitmap.close();else images.set(key,{bitmap});
+}
+const modelAssetKey = (model,id) => 'asset:'+model+':'+id;
+const photoKey = (id,full) => 'photo:'+id+':'+(full?'full':'preview');
+function releaseImages() {
+  for(const {bitmap} of images.values())bitmap.close();
+  images.clear();duotoneCache.clear();
+}
+function compositionFor(doc,ids,model,brand,full=false) {
+  const draft=clone(doc);
+  let index=0;
+  for(const layer of draft.layers) {
+    if(layer.type!=='image')continue;
+    if(layer.slot==='photo'){const id=ids[index++];layer.asset=id?photoKey(id,full):'';layer.samplePhoto=!id;}
+    else if(layer.slot!=='logo')layer.asset=modelAssetKey(model,layer.asset);
+  }
+  return draft;
+}
+async function warmModel(doc,model,ids,album,photos,brand,full=false) {
+  for(const id of ids) {
+    await loadBitmap(photoKey(id,full),()=>full ? file(album,id) : fetch(photos.get(id).thumb).then(response=>response.blob()));
+  }
+  for(const layer of doc.layers) {
+    if(layer.type==='image' && !layer.slot && layer.asset) {
+      await loadBitmap(modelAssetKey(model,layer.asset),()=>api('portal:asset',{id:layer.asset,model}).then(asBlob));
     }
+    if(layer.type==='text' && document.fonts) await document.fonts.load(fontSpec(layer,brand),layer.text || 'Aa');
   }
-  ctx.font = '800 '+Math.max(14,size*.085)+'px system-ui,sans-serif';
-  ctx.lineWidth = Math.max(1,size*.003);
-  ctx.fillStyle = 'rgba(255,255,255,.65)';
-  ctx.strokeText(text,0,0,size*.86);
-  ctx.fillText(text,0,0,size*.86);
-  ctx.restore();
+  if(brand.logo && !images.has(brand.logo)) {
+    await loadBitmap(brand.logo,()=>api('portal:asset',{id:brand.logo}).then(asBlob));
+  }
 }
-
-async function proofImage(photo,text) {
-  const image = await bitmap(await photoFile(photo)), target = document.createElement('canvas');
+function snapshotBrand() {
+  const kit=clone(state.kit);
+  if(kit.logo)kit.logo='brand:'+kit.logo;
+  return kit;
+}
+async function warmBrand(brand) {
+  if(brand.logo)await loadBitmap(brand.logo,()=>api('portal:asset',{id:brand.logo.slice(6)}).then(asBlob));
+}
+function paint(canvas,doc,model,ids,brand,full=false,scale=1) {
+  canvas.width=Math.round(doc.width*scale);canvas.height=Math.round(doc.height*scale);
+  const painter=canvas.getContext('2d');
+  painter.imageSmoothingEnabled=true;
+  painter.imageSmoothingQuality='high';
+  painter.scale(scale,scale);
+  renderArt(painter,false,compositionFor(doc,ids,model,brand,full),brand,scale);
+}
+function showModels(ids) {
+  if(state.album)return showModelChoices(ids,state.album.id,photoMap());
+}
+async function showModelChoices(ids,album,photos) {
+  if(!ids.length)return;
+  const brand=snapshotBrand();
+  const dialog=$('modelDialog');
+  const token=Symbol();showModels.token=token;
+  openDialog(dialog);
+  $('modelSummary').textContent='';$('modelPhotos').replaceChildren();
+  const host=$('models'),waiting=loader('Carregando prévias de designs…');
+  const gallery=node('div');gallery.hidden=true;
+  host.replaceChildren(waiting,gallery);
+  const valid=()=>showModels.token===token && dialog.open;
+  const timer=setTimeout(()=>{if(valid())waiting.textContent='Quase lá… Estamos finalizando suas prévias.';},2500);
   try {
-    const bounds = geometry(image.width,image.height,photo.edits);
-    render(target,image,photo.edits,Math.min(1,1599/Math.max(bounds.width,bounds.height)),true);
-    watermark(target,text);
-    return target.toDataURL('image/jpeg',.82);
-  } finally {
-    image.close();
-    target.width = target.height = 1;
-  }
-}
+    const catalog=await api('portal:catalog');
+    if(!valid())return;
+    state.catalog.models=catalog.models;
+    const models=shuffleModels(catalog.models.filter(model=>model.count===ids.length));
+    if(!models.length){host.textContent='Ainda não há modelos para essa quantidade de fotos.';return;}
+    await renderModelCards(gallery,models,async model=>{
+      const {doc,count}=await getTemplate(model);
+      if(!valid())return;
+      if(count!==ids.length)throw new Error('O modelo mudou. Atualize a galeria.');
+      doc.title=model.name;
+      dialog.close();openDesign({doc,model,ids,album,photos,brand});
+    },valid);
+    if(!valid())return;
+    $('modelSummary').textContent=ids.length+' foto(s) selecionada(s) · '+models.length+' modelos para criar';
+    waiting.remove();gallery.hidden=false;
+  }catch(error){
+    if(valid())host.textContent=error.message;
+  }finally{clearTimeout(timer);}
 
-function escapeHtml(value) {
-  const entities = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
-  return value.replace(/[&<>"']/g,char => entities[char]);
 }
-
-function proofHeader(title,total) {
-  const safeTitle = escapeHtml(title);
-  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${safeTitle}</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f0efeb;color:#22211d;font:15px system-ui,sans-serif}
-header,main{max-width:1280px;margin:auto;padding:24px clamp(16px,4vw,52px)}
-header{border-bottom:1px solid #d7d4ca}h1{font:normal clamp(28px,5vw,54px) Georgia,serif;margin:9px 0;overflow-wrap:anywhere}small{color:#58554c}
-main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:14px}
-button{cursor:pointer;color:inherit;font:inherit}button:focus-visible{outline:3px solid #5172ac;outline-offset:3px}
-.photo{display:grid;gap:8px;background:#faf9f5;border:1px solid #dad7cd;padding:7px;text-align:left}
-.photo img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#292825}
-.photo span{padding:0 4px 3px}
-img{display:block;user-select:none;-webkit-user-drag:none}
-dialog{width:min(96vw,1200px);padding:10px;background:#222;color:#fff;border:1px solid #68645b}
-dialog::backdrop{background:#0e0e0eea}dialog img{max-width:100%;width:auto;height:auto;max-height:78dvh;margin:auto}
-nav{display:flex;gap:8px;justify-content:center;align-items:center;padding:9px}nav button{background:#373633;border:1px solid #64615b;padding:7px 12px}
-</style>
-<header><small>GALERIA DE PROVAS</small><h1>${safeTitle}</h1><small>${total} ${total === 1 ? 'foto' : 'fotos'} · Clique para ampliar</small></header>
-<main id="grid">`;
+function shuffleModels(models){
+  const list=[...models];
+  for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]];}
+  return list;
 }
-
-function proofFooter() {
-  return `</main>
-<dialog id="viewer" aria-label="Visualizar foto">
-  <img id="large" alt="" draggable="false">
-  <nav><button id="back" aria-label="Foto anterior">←</button><span id="position" aria-live="polite"></span><button id="forward" aria-label="Próxima foto">→</button><button id="close">Fechar</button></nav>
-</dialog>
-<script>
-const viewer=document.getElementById('viewer'), large=document.getElementById('large');
-const photos=[...document.querySelectorAll('.photo')];
-let current=0;
-function show(index){
-  current=(index+photos.length)%photos.length;
-  const image=photos[current].querySelector('img');
-  large.src=image.src;
-  large.alt=image.alt;
-  document.getElementById('position').textContent=(current+1)+' / '+photos.length;
-}
-document.getElementById('grid').addEventListener('click',event=>{
-  const button=event.target.closest('.photo');
-  if(button){show(Number(button.dataset.index));viewer.showModal()}
-});
-document.getElementById('back').onclick=()=>show(current-1);
-document.getElementById('forward').onclick=()=>show(current+1);
-document.getElementById('close').onclick=()=>viewer.close();
-viewer.addEventListener('keydown',event=>{
-  if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
-    event.preventDefault();show(current+(event.key==='ArrowLeft'?-1:1));
-  }
-});
-for(const type of ['contextmenu','dragstart']){
-  document.addEventListener(type,event=>{if(event.target instanceof HTMLImageElement)event.preventDefault()});
-}
-<\/script></html>`;
-}
-
-async function exportProof(event) {
-  event.preventDefault();
-  if (exporting || importing || !photos.length) return;
-  const title = $('proofTitle').value.trim(), mark = $('proofMark').value.trim();
-  const note = $('proofNote'), progress = $('proofProgress');
-  if (!title || !mark) { note.textContent = 'Preencha o título e o texto da marca d’água.'; return; }
-  exporting = true; cancelled = false;
-  const options = [$('proofTitle'),$('proofMark'),$('downloadProof'),$('closeProof')];
-  options.forEach(control => control.disabled = true);
-  $('cancelProof').hidden = false; $('cancelProof').disabled = false;
-  progress.hidden = false; progress.max = photos.length; progress.value = 0;
-  refreshControls();
-  const parts = [proofHeader(title,photos.length)];
-  try {
-    for (const [index,photo] of photos.entries()) {
-      const label = 'Foto '+String(index+1).padStart(2,'0');
-      note.textContent = 'Preparando '+label+' de '+photos.length+'…';
-      await new Promise(resolve => setTimeout(resolve,30));
-      if (cancelled) break;
-      let image;
-      try { image = await proofImage(photo,mark); }
-      catch (error) { throw new Error(photo.file.name+' · '+error.message); }
-      if (!image.startsWith('data:image/jpeg;base64,')) throw new Error('Não foi possível gerar a prévia de '+photo.file.name);
-      parts.push(`<button class="photo" data-index="${index}"><img src="${image}" alt="${label}" loading="lazy" decoding="async" draggable="false"><span aria-hidden="true">${label}</span></button>`);
-      progress.value = index+1;
+function showRails(container,cards){
+  const rows=node('div',null,'model-rows');
+  const categories=[...new Set(cards.map(card=>card.dataset.category))];
+  for(const title of categories){
+    const matches=cards.filter(card=>card.dataset.category===title);
+    if(!matches.length)continue;
+    const section=node('section',null,'design-row'),heading=node('div',null,'row spread');
+    const rail=node('div',null,'design-rail');rail.tabIndex=0;rail.setAttribute('aria-label',title);
+    const controls=node('div',null,'row');
+    for(const [label,direction] of [['←',-1],['→',1]]){
+      const arrow=button(label,()=>rail.scrollBy({left:direction*rail.clientWidth*.8,behavior:'smooth'}));
+      arrow.setAttribute('aria-label',direction<0?'Anteriores em '+title:'Próximos em '+title);controls.append(arrow);
     }
-    if (!cancelled) {
-      parts.push(proofFooter());
-      downloadFile(new Blob(parts,{type:'text/html;charset=utf-8'}),exportName({name:title},'html',new Set(),false));
-      registerExport('Galeria HTML');
-    }
-    note.textContent = cancelled ? 'Exportação cancelada.' : 'Download da galeria iniciado.';
-  } catch (error) { note.textContent = error.message; }
-  finally {
-    exporting = false; $('cancelProof').hidden = true;
-    options.forEach(control => control.disabled = false);
-    refreshControls();
+    heading.append(node('h3',title),controls);rail.append(...matches);section.append(heading,rail);rows.append(section);
   }
+  const offsets=[...container.querySelectorAll('.design-rail')].map(rail=>rail.scrollLeft);
+  container.replaceChildren(rows.children.length?rows:node('p','Ainda não há modelos nesta coleção.'));
+  container.querySelectorAll('.design-rail').forEach((rail,index)=>{rail.scrollLeft=offsets[index] || 0;});
 }
-
-$('import').onclick = $('start').onclick = () => $('files').click();
-$('files').onchange = () => {
-  const files = [...$('files').files];
-  $('files').value = '';
-  importPhotos(files);
-};
-window.addEventListener('dragover',event => {
-  if (!event.dataTransfer.types.includes('Files')) return;
-  event.preventDefault(); stage.classList.toggle('drag',stage.contains(event.target));
-});
-window.addEventListener('dragleave',event => {
-  if (!stage.contains(event.relatedTarget)) stage.classList.remove('drag');
-});
-window.addEventListener('drop',event => {
-  if (!event.dataTransfer.files.length) return;
-  event.preventDefault(); stage.classList.remove('drag');
-  importPhotos([...event.dataTransfer.files]);
-});
-$('previous').onclick = () => selectPhoto(photos[photos.indexOf(active)-1]);
-$('next').onclick = () => selectPhoto(photos[photos.indexOf(active)+1]);
-$('undo').onclick = () => history(undoStack,redoStack,'before');
-$('redo').onclick = () => history(redoStack,undoStack,'after');
-window.addEventListener('keydown',event => {
-  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || $('exportDialog').open || $('proofDialog').open || event.target.matches('input,textarea,select,[contenteditable]')) return;
-  event.preventDefault();
-  (event.shiftKey ? $('redo') : $('undo')).click();
-});
-$('compare').onclick = () => { comparing = !comparing; refreshControls(); };
-$('zoom').onchange = schedulePreview;
-new ResizeObserver(schedulePreview).observe(stage);
-$('scope').onchange = () => {
-  $('crop').value = active.edits.crop;
-};
-$('left').onclick = () => rotate(-90);
-$('right').onclick = () => rotate(90);
-$('rotate').onclick = () => {
-  if ($('angle').value !== '' && $('angle').reportValidity()) rotate(Number($('angle').value));
-};
-$('flip').onclick = () => edit(transforms(),state => ({...state,flip:!state.flip}));
-$('crop').onchange = event => {
-  const crop = event.target.value;
-  edit(transforms(),state => ({...state,crop}));
-};
-$('syncTone').onclick = () => {
-  const {tone,preset} = active.edits;
-  if (preset === autoPreset) { applyAutoBatch(); return; }
-  edit(photos,state => ({...state,tone:{...tone},preset}));
-  status('Ajustes aplicados a '+photos.length+' foto(s).');
-};
-$('reset').onclick = () => edit([active],initial);
-$('remove').onclick = async () => {
-  if (!active || !confirm('Remover esta foto do álbum e mover o original para a lixeira do Drive?')) return;
-  importing = true; refreshControls();
-  const removing = active;
-  try {
-    if (!(await flushSave())) throw new Error('Sincronize os ajustes antes de remover a foto.');
-    await cloud('remove',{id:currentProject.id,photoId:removing.id});
-  } catch (error) {
-    importing = false; refreshControls(); status(error.message); return;
-  }
-  importing = false;
-  if (cachedOriginal?.id === removing.id) cachedOriginal = null;
-  const removed = removing, index = photos.indexOf(removed);
-  photos.splice(index,1);
-  for (const stack of [undoStack,redoStack]) {
-    for (let i=stack.length-1;i>=0;i--) {
-      stack[i] = stack[i].filter(change => change.photo !== removed);
-      if (!stack[i].length) stack.splice(i,1);
+function loader(text) {const el=node('div',text,'center-load');el.setAttribute('role','status');return el;}
+const templateDocs=new Map();
+async function getTemplate(model){
+  const key=model.id+':'+model.version;
+  if(!templateDocs.has(key))templateDocs.set(key,api('portal:model',{id:model.id}).catch(error=>{templateDocs.delete(key);throw error;}));
+  return clone(await templateDocs.get(key));
+}
+function parseModel(model){
+  const separator=' ⟦MAX:',index=model.name.lastIndexOf(separator);
+  if(index<0 || !model.name.endsWith('⟧'))return {...model,category:'Outros modelos'};
+  return {...model,name:model.name.slice(0,index),category:model.name.slice(index+separator.length,-1) || 'Outros modelos'};
+}
+function cardComposition(doc){
+  const draft=clone(doc);
+  for(const layer of draft.layers){
+    if(layer.type!=='image' || layer.slot)continue;
+    const coversPage=layer.x<=1 && layer.y<=1 && layer.x+layer.w>=doc.width-1 && layer.y+layer.h>=doc.height-1;
+    if(coversPage || /fundo|background/i.test(layer.label || '')){
+      layer.asset='';
+      layer.samplePhoto=true;
     }
   }
-  await selectPhoto(photos[Math.min(index,photos.length-1)] || null);
-};
-$('export').onclick = () => {
-  $('progress').hidden = true; $('exportNote').textContent = '';
-  $('exportDialog').showModal();
-};
-$('closeExport').onclick = () => $('exportDialog').close();
-$('cancel').onclick = () => { cancelled = true; $('cancel').disabled = true; $('exportNote').textContent = 'Cancelando…'; };
-$('exportDialog').addEventListener('cancel',event => { if (exporting) event.preventDefault(); });
-$('format').onchange = () => $('qualityField').hidden = $('format').value === 'image/png';
-$('quality').oninput = () => $('qualityValue').value = $('quality').value+'%';
-$('exportForm').onsubmit = exportPhotos;
-$('proof').onclick = () => {
-  $('proofProgress').hidden = true; $('proofNote').textContent = '';
-  $('proofDialog').showModal();
-};
-$('closeProof').onclick = () => $('proofDialog').close();
-$('cancelProof').onclick = () => {
-  cancelled = true; $('cancelProof').disabled = true; $('proofNote').textContent = 'Cancelando…';
-};
-$('proofDialog').addEventListener('cancel',event => { if (exporting) event.preventDefault(); });
-$('proofForm').onsubmit = exportProof;
-$('catalogTab').onclick = () => showPanel(true);
-$('adjustTab').onclick = () => showPanel(false);
-window.addEventListener('beforeunload',event => { if (dirty.size || saveJob || exporting || importing || projectBusy || queuedExport) { event.preventDefault(); event.returnValue = ''; } });
-
-setupSliders();
-for (const name of Object.keys(scenes)) $('scene').add(new Option(name,name));
-$('scene').onchange = showPresets;
-showPresets();
-window.maxPhotos={refresh:listProjects};
-setupCloud();
-
-async function publishAlbum() {
-  if (!currentProject || exporting || importing || projectBusy) return;
-  exporting = true;
-  refreshControls();
-  const progress=$('publishProgress'),meter=$('publishMeter'),total=photos.length;
-  const update=(done,message)=>{meter.value=done;$('publishCount').textContent=message+' · '+done+'/'+total;};
-  progress.classList.remove('success','failed');$('publishIndicator').className='max-spinner';$('publishIndicator').textContent='';
-  $('publishTitle').textContent='Publicando no Portal';$('publishDismiss').hidden=true;
-  meter.max=Math.max(1,total);update(0,'Salvando ajustes');progress.showModal();
-  try {
-    if (!await flushSave()) throw new Error('Sincronize os ajustes antes de publicar.');
-    const id = currentProject.id;
-    const {missing} = await cloud('prepare',{id});
-    const work = photos.filter(photo => missing.includes(photo.id));
-    const staged=total-work.length;update(staged,'Enviando fotos');
-    for (const [index,photo] of work.entries()) {
-      status('Preparando '+(index+1)+' de '+work.length+' fotos para o portal…');
-      const original=JSON.stringify(photo.edits)===JSON.stringify(initial());
-      if(original) {
-        await cloud('stage',{id,photoId:photo.id,version:photo.version,useOriginal:true});
-        update(staged+index+1,'Enviando fotos');
-        continue;
-      }
-      const blob = await encode(photo,'image/jpeg',1);
-      if (blob.size > 20*1024*1024) throw new Error(photo.file.name+' ultrapassou 20 MB após a edição.');
-      const preview = await bitmap(blob);
-      try {
-        await cloud('stage',{id,photoId:photo.id,version:photo.version,width:preview.width,
-          height:preview.height,thumb:thumbnail(preview,300),base64:await fileBase64(blob)});
-      } finally { preview.close(); }
-      update(staged+index+1,'Enviando fotos');
-    }
-    update(total,'Confirmando publicação');
-    const result = await cloud('publish',{id});
-    currentProject.exported = result.updated;
-    status(result.count+' fotos publicadas em resolução integral no Portal MAX.');
-    progress.classList.add('success');$('publishTitle').textContent='Finalizado';$('publishIndicator').className='publish-result';$('publishIndicator').textContent='✓';update(total,'Fotos publicadas');
-    await new Promise(resolve=>setTimeout(resolve,1200));progress.close();
-  } catch (error) {
-    status(error.message);progress.classList.add('failed');$('publishTitle').textContent='Publicação interrompida';$('publishIndicator').className='publish-result';$('publishIndicator').textContent='!';$('publishCount').textContent=error.message;$('publishDismiss').hidden=false;
-  }
-  finally {
-    const message = $('status').textContent;
-    exporting = false;
-    refreshControls();
-    status(message);
+  return draft;
+}
+async function drawModelCard(model,canvas,card){
+  try{
+    const {doc}=await getTemplate(model);
+    if(!card.isConnected)return;
+    const preview=cardComposition(doc),brand=snapshotBrand();
+    const render=()=>paint(canvas,preview,model.id,[],brand,false,.25);
+    render();
+    await Promise.allSettled([warmBrand(brand),warmModel(preview,model.id,[],null,new Map(),{...brand,logo:''})]);
+    if(card.isConnected)render();
+  }catch{
+    if(card.isConnected)canvas.title='Prévia indisponível. Clique para tentar abrir o modelo.';
   }
 }
+async function renderModelCards(container,models,choose,ready){
+  const previews=new Map();
+  const cards=models.map(parseModel).map(model=>{
+    const card=node('article',null,'model-card');card.dataset.category=model.category;
+    const frame=node('span',null,'model-landscape');
+    const canvas=node('canvas');canvas.width=270;canvas.height=Math.round(model.height/4);
+    canvas.setAttribute('aria-label','Prévia de '+model.name);
+    frame.style.aspectRatio='1080 / '+model.height;
+    frame.append(canvas);previews.set(card,{model,canvas});
+    const note=node('small','');note.setAttribute('role','status');note.hidden=true;
+    const select=button('',async()=>{
+      select.disabled=true;note.hidden=false;note.textContent='Carregando prévia…';
+      try{await choose(model);note.hidden=true;}
+      catch(error){note.textContent=error.message;}
+      finally{select.disabled=false;}
+    },'model-select');
+    select.append(frame,node('strong',model.name),node('small',format(model.height)+' · '+model.count+' foto(s)'));
+    card.append(select,note);return card;
+  });
+  showRails(container,cards);
+  const render=card=>{const {model,canvas}=previews.get(card);return drawModelCard(model,canvas,card);};
+  if(ready){
+    let cursor=0;
+    const worker=async()=>{while(ready() && cursor<cards.length)await render(cards[cursor++]);};
+    await Promise.all(Array.from({length:Math.min(4,cards.length)},worker));
+    return;
+  }
+  if(typeof IntersectionObserver==='undefined'){cards.forEach(render);return;}
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.target.isConnected){observer.unobserve(entry.target);continue;}
+      if(!entry.isIntersecting)continue;
+      observer.unobserve(entry.target);
+      render(entry.target);
+    }
+  });
+  renderModelCards.observers ||= new Map();
+  renderModelCards.observers.get(container)?.disconnect();
+  renderModelCards.observers.set(container,observer);
+  cards.forEach(card=>observer.observe(card));
+}
+function companyCaption(value){
+  const company=session?.company?.name || '';
+  return (value || '').replace(/\*\*\s*MARCA\s*\*\*/gi,()=>company);
+}
+function editorTab(id){
+  for(const tab of document.querySelectorAll('[data-editor-tab]')){
+    const selected=tab.dataset.editorTab===id;
+    tab.setAttribute('aria-pressed',String(selected));
+    $(tab.dataset.editorTab).hidden=!selected;
+  }
+}
+for(const tab of document.querySelectorAll('[data-editor-tab]'))tab.onclick=()=>editorTab(tab.dataset.editorTab);
+function openDesign(selection) {
+  const editor={...selection,doc:clone(selection.doc),brand:clone(selection.brand)};
+  state.editor=editor;
+  const caption=companyCaption(editor.doc.caption);
+  $('designCaption').textContent=caption;
+  document.querySelector('[data-editor-tab="designCaptionPanel"]').hidden=!caption.trim();
+  $('copyDesignCaption').onclick=async()=>{
+    try{await copyText(caption);msg('designStatus','Legenda copiada.');}
+    catch(error){msg('designStatus',error.message);}
+  };
+  editorTab('designFields');
+  $('designTitle').textContent=editor.model.name;
+  $('designFormat').textContent=format(editor.doc.height);
+  msg('designStatus','');
+  let full=false;
+  $('designCanvas').hidden=true;$('designQuality').hidden=false;$('exportDesign').disabled=true;
+  const refresh=()=>{if(full)paint($('designCanvas'),editor.doc,editor.model.id,editor.ids,editor.brand,true,1);};
+  editor.prepare=warmModel(editor.doc,editor.model.id,editor.ids,editor.album,editor.photos,editor.brand,true);
+  editor.prepare.then(()=>{
+    if(state.editor!==editor || !$('designDialog').open)return;
+    full=true;refresh();$('designCanvas').hidden=false;$('designQuality').hidden=true;$('exportDesign').disabled=false;
+  },error=>{
+    if(state.editor!==editor)return;
+    $('designQuality').hidden=true;$('exportDesign').disabled=false;
+    msg('designStatus','Falha ao carregar as fotos em alta qualidade. '+error.message);
+  });
 
-})();
+  configureCrop(editor,refresh);
+  $('changeModel').onclick=()=>{
+    if($('exportDesign').disabled && $('designQuality').hidden)return;
+    $('designDialog').close();
+    showModelChoices(editor.ids,editor.album,editor.photos);
+  };
+  const controls=$('designFields');controls.replaceChildren();
+  const texts=editor.doc.layers.filter(layer=>layer.type==='text');
+  for(const [index,layer] of texts.entries()){
+    const field=node('textarea');field.value=layer.text;field.rows=2;field.maxLength=layer.text.length;
+    const counter=node('small',field.value.length+' / '+field.maxLength+' caracteres');
+    field.oninput=()=>{field.value=field.value.slice(0,field.maxLength);layer.text=field.value;counter.textContent=field.value.length+' / '+field.maxLength+' caracteres';refresh();};
+    controls.append(label(layer.label || (index===0?'Título':'Texto '+(index+1)),field),counter);
+  }
+  const colors=colorInputs(editor.brand.colors);
+  for(const [index,entry] of colors.entries()){
+    entry.control.oninput=()=>{editor.brand.colors[index]=entry.control.value;refresh();};
+  }
+  const palette=node('div',null,'palette');palette.append(...colors.map(entry=>entry.field));controls.append(palette);
+  if(editor.doc.layers.some(layer=>layer.slot==='logo')){
+    const logo=node('input');logo.type='checkbox';logo.checked=!!editor.brand.logo;
+    const stored=editor.brand.logo;
+    const upload=node('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp';
+    logo.onchange=()=>{editor.brand.logo=logo.checked?(editor.customLogo || stored):'';refresh();};
+    upload.onchange=()=>run(null,'designStatus',async()=>{
+      const blob=upload.files[0];if(!blob)return;
+      if(!/^image\/(png|jpeg|webp)$/i.test(blob.type) || blob.size>12*1024*1024)throw new Error('Use PNG, JPEG ou WebP de até 12 MB.');
+      const id='local:'+uid();await loadBitmap(id,()=>blob);
+      if(editor.customLogo){images.get(editor.customLogo)?.bitmap.close();images.delete(editor.customLogo);}
+      editor.customLogo=id;editor.brand.logo=id;logo.checked=true;refresh();
+    });
+    controls.append(label('Mostrar logo',logo),label('Trocar logo desta arte',upload));
+  }
+  refresh();openDialog($('designDialog'));
+}
+function configureCrop(editor,refresh){
+  const layers=editor.doc.layers.filter(layer=>!layer.hidden && layer.slot==='photo');
+  const panel=$('cropControls'),canvas=$('designCanvas');
+  panel.replaceChildren();
+  if(!layers.length)return;
+  const select=node('select');
+  for(const [index,layer] of layers.entries())select.append(new Option(layer.label || 'Foto '+(index+1),index));
+  const axis=()=>{const input=node('input');Object.assign(input,{type:'range',min:0,max:100});return input;};
+  const x=axis(),y=axis();
+  const layer=()=>layers[Number(select.value)];
+  const sync=()=>{x.value=(layer().cropX ?? .5)*100;y.value=(layer().cropY ?? .5)*100;};
+  select.onchange=sync;
+  x.oninput=()=>{layer().cropX=Number(x.value)/100;refresh();};
+  y.oninput=()=>{layer().cropY=Number(y.value)/100;refresh();};
+  panel.append(node('strong','Enquadramento'),node('small','Clique e arraste a foto na arte ou use os controles.'),
+    label('Foto',select),label('Horizontal',x),label('Vertical',y),
+    button('Centralizar foto',()=>{layer().cropX=.5;layer().cropY=.5;sync();refresh();}));
+  sync();
+  let drag=null;
+  function point(event){
+    const box=canvas.getBoundingClientRect();
+    return {x:(event.clientX-box.left)*editor.doc.width/box.width,y:(event.clientY-box.top)*editor.doc.height/box.height};
+  }
+  function local(p,l){
+    const dx=p.x-l.x-l.w/2,dy=p.y-l.y-l.h/2,r=-(l.rotation || 0)*Math.PI/180;
+    return {x:(dx*Math.cos(r)-dy*Math.sin(r))*(l.flipX?-1:1),y:(dx*Math.sin(r)+dy*Math.cos(r))*(l.flipY?-1:1)};
+  }
+  canvas.onpointerdown=event=>{
+    if(event.button!==0)return;
+    const p=point(event);
+    const index=layers.findLastIndex(l=>{const q=local(p,l);return Math.abs(q.x)<=l.w/2 && Math.abs(q.y)<=l.h/2;});
+    if(index<0)return;
+    select.value=index;sync();
+    const l=layer(),id=editor.ids[index],bitmap=images.get(photoKey(id,true))?.bitmap || images.get(photoKey(id,false))?.bitmap;
+    if(!bitmap)return;
+    const scale=l.fit==='contain'?Math.min(l.w/bitmap.width,l.h/bitmap.height):Math.max(l.w/bitmap.width,l.h/bitmap.height);
+    drag={l,p:local(p,l),x:l.cropX ?? .5,y:l.cropY ?? .5,dx:l.w-bitmap.width*scale,dy:l.h-bitmap.height*scale,id:event.pointerId};
+    canvas.setPointerCapture(event.pointerId);
+  };
+  const clamp=value=>Math.min(1,Math.max(0,value));
+  canvas.onpointermove=event=>{
+    if(!drag || drag.id!==event.pointerId)return;
+    const p=local(point(event),drag.l);
+    if(Math.abs(drag.dx)>.1)drag.l.cropX=clamp(drag.x+(p.x-drag.p.x)/drag.dx);
+    if(Math.abs(drag.dy)>.1)drag.l.cropY=clamp(drag.y+(p.y-drag.p.y)/drag.dy);
+    sync();refresh();
+  };
+  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{drag=null;};
+}
+async function exportDesign() {
+  const editor=state.editor;
+  const doc=clone(editor.doc),brand=clone(editor.brand);
+  const scale=Number($('designScale').value)===2?2:1;
+  try { await editor.prepare; }
+  catch { await warmModel(doc,editor.model.id,editor.ids,editor.album,editor.photos,brand,true); }
+  await warmModel(doc,editor.model.id,[],editor.album,editor.photos,brand,true);
+  const output=node('canvas');
+  paint(output,doc,editor.model.id,editor.ids,brand,true,scale);
+  const blob=await new Promise(resolve=>output.toBlob(resolve,'image/png'));
+  if(!blob)throw new Error('Não foi possível gerar o PNG.');
+  download(blob,doc.title+'.png');
+}
+
+$('designDialog').addEventListener('close',()=>{
+  const editor=state.editor;
+  if(!editor || $('designDialog').open)return;
+  state.editor=null;$('exportDesign').disabled=false;
+  const release=()=>{
+    for(const id of editor.ids) {
+      if(state.editor?.ids.includes(id))continue;
+      const key=photoKey(id,true);
+      images.get(key)?.bitmap.close();images.delete(key);
+      for(const effectKey of duotoneCache.keys())if(effectKey.startsWith(key+':'))duotoneCache.delete(effectKey);
+    }
+  };
+  void editor.prepare.then(release,release);
+});
+function brandDialog(){
+  const dialog=$('brandDialog');
+  const colors=colorInputs(state.kit.colors);
+  const upload=node('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp';
+  const remove=node('input');remove.type='checkbox';
+  $('brandFields').replaceChildren(...colors.map(entry=>entry.field),label('Enviar logo da empresa',upload),label('Remover logo atual',remove));
+  msg('brandStatus','');
+  $('saveBrand').onclick=()=>run($('saveBrand'),'brandStatus',async()=>{
+    const logo=upload.files[0];
+    state.kit=await api('portal:brand',{colors:colors.map(entry=>entry.control.value),removeLogo:remove.checked,
+      ...(logo?{type:logo.type,base64:await data64(logo)}:{})});
+    dialog.close();
+  });
+  openDialog(dialog);
+}
+let pendingModel=null;
+function navActive(id){
+  for(const name of ['navAlbums','browseDesigns','materials'])$(name).classList.toggle('active',name===id);
+}
+async function browseStore(){
+  const box=$('storeResults'),token=Symbol();browseStore.token=token;
+  $('albumsView').hidden=$('albumView').hidden=$('materialsView').hidden=true;
+  $('storeView').hidden=false;navActive('browseDesigns');box.replaceChildren(loader('Carregando modelos…'));
+  const valid=()=>browseStore.token===token && !$('storeView').hidden;
+  try{
+    const {models}=await api('portal:catalog');
+    if(!valid())return;
+    const chosen=shuffleModels(models);
+    renderModelCards(box,chosen,async model=>{
+      const {doc}=await getTemplate(model);
+      const brand=snapshotBrand(),photos=new Map();
+      await warmBrand(brand);
+      await warmModel(doc,model.id,[],null,photos,brand);
+      if(!valid())return;
+      doc.title=model.name;
+      const canvas=$('storePreviewCanvas');
+      paint(canvas,doc,model.id,[],brand,false,.4);
+      $('storePreviewName').textContent=model.name;
+      $('storePreviewUse').onclick=()=>{
+        $('storePreviewDialog').close();
+        pendingModel={model,doc};
+        showAlbums();
+        msg('appStatus','Modelo '+model.name+' selecionado. Abra um álbum e selecione '+model.count+' foto(s).');
+      };
+      openDialog($('storePreviewDialog'));
+    });
+  }catch(error){if(valid())box.replaceChildren(node('p',error.message));}
+}
+$('browseDesigns').onclick=browseStore;
+
+$('navAlbums').onclick=()=>{pendingModel=null;showAlbums();};
+$('backAlbums').onclick=showAlbums;
+$('materialsBack').onclick=showAlbums;
+$('materials').onclick=()=>{
+  $('storeView').hidden=true;navActive('materials');$('albumsView').hidden=true;$('albumView').hidden=true;$('materialsView').hidden=false;
+  render();
+};
+$('refresh').onclick=()=> $('storeView').hidden ? run($('refresh'),'appStatus',load) : browseStore();
+$('morePhotos').onclick=()=>run($('morePhotos'),'albumStatus',async()=>{
+  const album=state.album.id;
+  const {photos,next}=await api('portal:album',{album,offset:state.next});
+  if(state.album?.id!==album)return;
+  state.photos.push(...photos);state.next=next;renderPhotos();
+});
+$('downloadSelected').onclick=()=>run($('downloadSelected'),'albumStatus',downloadSelection);
+$('suggestModels').onclick=()=>run($('suggestModels'),'albumStatus',async()=>{
+  const ids=[...state.selected];
+  if(!pendingModel){void showModels(ids);return;}
+  const {model,doc}=pendingModel,album=state.album.id,photos=photoMap(),brand=snapshotBrand();
+  $('portalWait').hidden=false;
+  try {await warmBrand(brand);await warmModel(doc,model.id,ids,album,photos,brand);}
+  finally {$('portalWait').hidden=true;}
+  pendingModel=null;renderSelection();openDesign({model,doc,album,photos,brand,ids});
+});
+$('brand').onclick=brandDialog;
+$('exportDesign').onclick=()=>run($('exportDesign'),'designStatus',exportDesign);
+for(const close of document.querySelectorAll('[data-close]'))close.onclick=()=>$(close.dataset.close).close();
+$('photoDialog').addEventListener('close',()=>{msg('photoStatus','');$('photoLarge').removeAttribute('src');});
+$('designDialog').addEventListener('cancel',event=>{if($('exportDesign').disabled && $('designQuality').hidden)event.preventDefault();});
+$('designClose').addEventListener('click',()=>{if(!$('exportDesign').disabled || !$('designQuality').hidden)$('designDialog').close();});
+setupLogin('company',load,()=>{releaseImages();state.catalog=null;showLoggedOut();});
+function showLoggedOut(){
+  clearCache();templateDocs.clear();albumPages.clear();pendingModel=null;items=[];folderId='';root.replaceChildren();
+  state.selected.clear();state.photos=[];state.album=null;state.editor=null;state.kit=null;
+  $('albums').replaceChildren();$('photos').replaceChildren();$('models').replaceChildren();
+}
