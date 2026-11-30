@@ -395,9 +395,9 @@ function materialCard(item,previews){
     node('span',status(item),'badge'+(item.approved?' approved':'')));
   if(item.caption){
     const caption=node('section',null,'material-caption stack');
-    caption.append(node('h3','Legenda'),node('p',item.caption,'caption'),
+    caption.append(node('h3','Legenda'),node('p',companyCaption(item.caption),'caption'),
       button('Copiar legenda',async()=>{
-        try{await copyText(item.caption);msg('appStatus','Legenda copiada.');}
+        try{await copyText(companyCaption(item.caption));msg('appStatus','Legenda copiada.');}
         catch(error){msg('appStatus',error.message);}
       },'mini'));
     panel.append(caption);
@@ -425,9 +425,9 @@ async function openPreview(item){
   const revision=++previewId;
   $('previewName').textContent=item.name;
   $('large').hidden=true;$('large').removeAttribute('src');$('large').alt=item.name;
-  $('previewCaption').hidden=!item.caption;$('previewCaption').textContent=item.caption||'';
+  $('previewCaption').hidden=!item.caption;$('previewCaption').textContent=companyCaption(item.caption);
   $('previewActions').replaceChildren(button('Baixar original publicado',()=>saveFile(item,'previewStatus')));
-  if(item.caption)$('previewActions').append(button('Copiar legenda',async()=>{try{await copyText(item.caption);msg('previewStatus','Legenda copiada.');}catch(error){msg('previewStatus',error.message);}}));
+  if(item.caption)$('previewActions').append(button('Copiar legenda',async()=>{try{await copyText(companyCaption(item.caption));msg('previewStatus','Legenda copiada.');}catch(error){msg('previewStatus',error.message);}}));
   const approve=item.kind==='publication'&&!item.approved?button('Aprovar esta versão',()=>approveVersion(item,revision),'primary'):null;
   if(approve){approve.disabled=true;$('previewActions').append(approve);}
   if(!$('previewDialog').open)$('previewDialog').showModal();
@@ -672,7 +672,7 @@ async function showModelChoices(ids,album,photos) {
   $('models').replaceChildren(loader('Preparando as prévias…'));
   const cards=await prepareCards(models,ids,album,photos,brand,(model,doc)=>{
     dialog.close();openDesign({doc,model,ids,album,photos,brand});
-  },()=>showModels.token===token && dialog.open);
+  },()=>showModels.token===token && dialog.open,cards=>showRails($('models'),cards));
   if(showModels.token===token && dialog.open)showRails($('models'),cards);
 }
 function shuffleModels(models){
@@ -694,34 +694,61 @@ function showRails(container,cards){
     }
     heading.append(node('h3',title),controls);rail.append(...matches);section.append(heading,rail);rows.append(section);
   }
+  const offsets=[...container.querySelectorAll('.design-rail')].map(rail=>rail.scrollLeft);
   container.replaceChildren(rows.children.length?rows:node('p','Nenhum modelo disponível.'));
+  container.querySelectorAll('.design-rail').forEach((rail,index)=>{rail.scrollLeft=offsets[index] || 0;});
 }
 function loader(text) {const el=node('div',text,'center-load');el.setAttribute('role','status');return el;}
 const templateDocs=new Map();
-async function prepareCards(models,ids,album,photos,brand,choose,valid){
+async function prepareCards(models,ids,album,photos,brand,choose,valid,onReady){
   const cards=[];
-  for(const model of models){
+  for(let offset=0;offset<models.length;offset+=3){
     if(!valid())return [];
+    const batch=await Promise.all(models.slice(offset,offset+3).map(async model=>{
     const card=node('article',null,'model-card');card.dataset.height=model.height;
     try{
       if(!templateDocs.has(model.id+':'+model.version)){
         templateDocs.set(model.id+':'+model.version,await api('portal:model',{id:model.id}));
       }
       const {doc,count}=templateDocs.get(model.id+':'+model.version);
-      if(ids.length && count!==ids.length)continue;
+      if(ids.length && count!==ids.length)return null;
       await warmBrand(brand);
       await warmModel(doc,model.id,ids,album,photos,brand);
       const preview=node('canvas');paint(preview,doc,model.id,ids,brand,false,.25);
       const open=button('',()=>choose(model,doc),'preview-hit');open.setAttribute('aria-label','Usar '+model.name);open.append(preview);
       card.append(open,node('strong',model.name),node('small',format(model.height)+' · '+count+' foto(s)'),button('Usar modelo',()=>choose(model,doc),'primary'));
     }catch{card.append(node('strong',model.name),node('small','Prévia indisponível. Atualize para tentar novamente.'));}
-    cards.push(card);
+    return card;
+    }));
+    if(!valid())return [];
+    cards.push(...batch.filter(Boolean));
+    if(onReady && cards.length)onReady(cards);
   }
   return cards;
 }
+function companyCaption(value){
+  const company=session?.company?.name || '';
+  return (value || '').replace(/\*\*\s*MARCA\s*\*\*/gi,()=>company);
+}
+function editorTab(id){
+  for(const tab of document.querySelectorAll('[data-editor-tab]')){
+    const selected=tab.dataset.editorTab===id;
+    tab.setAttribute('aria-pressed',String(selected));
+    $(tab.dataset.editorTab).hidden=!selected;
+  }
+}
+for(const tab of document.querySelectorAll('[data-editor-tab]'))tab.onclick=()=>editorTab(tab.dataset.editorTab);
 function openDesign(selection) {
   const editor={...selection,doc:clone(selection.doc),brand:clone(selection.brand)};
   state.editor=editor;
+  const caption=companyCaption(editor.doc.caption);
+  $('designCaption').textContent=caption;
+  document.querySelector('[data-editor-tab="designCaptionPanel"]').hidden=!caption.trim();
+  $('copyDesignCaption').onclick=async()=>{
+    try{await copyText(caption);msg('designStatus','Legenda copiada.');}
+    catch(error){msg('designStatus',error.message);}
+  };
+  editorTab('designFields');
   $('designTitle').textContent=editor.model.name;
   $('designFormat').textContent=format(editor.doc.height);
   msg('designStatus','');
@@ -747,9 +774,10 @@ function openDesign(selection) {
   const controls=$('designFields');controls.replaceChildren();
   const texts=editor.doc.layers.filter(layer=>layer.type==='text');
   for(const [index,layer] of texts.entries()){
-    const field=node('textarea');field.value=layer.text;field.rows=2;field.maxLength=Math.max(400,layer.text.length);
-    field.oninput=()=>{layer.text=field.value;refresh();};
-    controls.append(label(layer.label || (index===0?'Título':'Texto '+(index+1)),field));
+    const field=node('textarea');field.value=layer.text;field.rows=2;field.maxLength=layer.text.length;
+    const counter=node('small',field.value.length+' / '+field.maxLength+' caracteres');
+    field.oninput=()=>{field.value=field.value.slice(0,field.maxLength);layer.text=field.value;counter.textContent=field.value.length+' / '+field.maxLength+' caracteres';refresh();};
+    controls.append(label(layer.label || (index===0?'Título':'Texto '+(index+1)),field),counter);
   }
   const colors=colorInputs(editor.brand.colors);
   for(const [index,entry] of colors.entries()){
@@ -881,7 +909,7 @@ async function browseStore(){
       pendingModel={model,doc};
       showAlbums();
       msg('appStatus','Modelo '+model.name+' selecionado. Abra um álbum e selecione '+model.count+' foto(s).');
-    },valid);
+    },valid,cards=>showRails(box,cards));
     if(!valid())return;
     showRails(box,cards);
   }catch(error){if(valid())box.replaceChildren(node('p',error.message));}

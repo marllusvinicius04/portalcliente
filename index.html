@@ -3,7 +3,7 @@
 <title>Portal MAX</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&amp;family=Barlow+Condensed:wght@400;700&amp;family=Cormorant+Garamond:wght@400;700&amp;family=DM+Sans:wght@400;700&amp;family=Inter:wght@400;700&amp;family=Montserrat:wght@400;700&amp;family=Oswald:wght@400;700&amp;family=Playfair+Display:wght@400;700&amp;family=Poppins:wght@400;700&amp;display=swap"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 <link id="maxStyles" rel="stylesheet" href="./style.css">
 </head><body>
-<header class="bar row spread"><div class="brand"><span class="mark">M</span>Portal MAX</div><button id="logout" hidden>Sair</button></header>
+<header class="bar row spread"><div class="brand"><span class="mark">M</span>Portal MAX</div><button id="logout" hidden><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sair</button></header>
 <main id="login" class="shell">
   <section class="login stack">
     <h1>Acessar</h1>
@@ -25,7 +25,7 @@
     <button id="materials" hidden><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Materiais</button>
   </nav>
   <div class="portal-content">
-  <header class="portal-hero row spread"><div><h1 id="companyName"></h1><p>Suas fotos, seus modelos e sua marca.</p></div><button id="refresh">Atualizar</button></header>
+  <header class="portal-hero row spread"><div><h1 id="companyName"></h1><p>Suas fotos, seus modelos e sua marca.</p></div><button id="refresh"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Atualizar</button></header>
   <p id="appStatus" class="status" role="status"></p>
   <section id="storeView" hidden><h2 class="store-heading">Loja de modelos</h2><div id="storeResults"></div></section>
   <section id="albumsView"><h2>Álbuns</h2><div id="albums" class="album-grid"></div><p id="emptyAlbums" hidden>Nenhum álbum publicado por enquanto.</p></section>
@@ -36,18 +36,18 @@
   </section>
   <section id="albumView" hidden>
     <button id="backAlbums">← Álbuns</button><h2 id="albumTitle"></h2>
-    <div class="selection row"><strong id="selectedCount"></strong><button id="downloadSelected">Baixar em resolução integral</button>
+    <div class="selection row"><strong id="selectedCount"></strong><button id="downloadSelected"><i class="fa-solid fa-download" aria-hidden="true"></i> Baixar em resolução integral</button>
     <button id="suggestModels" class="primary">Usar em design</button></div>
     <p id="albumStatus" class="status" role="status"></p>
-    <div id="photos" class="photo-grid"></div><button id="morePhotos" class="more">Carregar mais fotos</button>
+    <div id="photos" class="photo-grid"></div><button id="morePhotos" class="more"><i class="fa-solid fa-images" aria-hidden="true"></i> Carregar mais fotos</button>
   </section>
   </div></div>
 </main>
 <div id="portalWait" class="portal-wait" hidden><div class="center-load" role="status">Carregando…</div></div>
 <dialog id="photoDialog" class="wide">
   <div class="stack"><div class="row spread"><h2 id="photoTitle"></h2><button data-close="photoDialog" aria-label="Fechar">×</button></div>
-    <div class="quality-photo"><div id="photoQuality" class="center-load" hidden>Carregando qualidade da foto…</div><img id="photoLarge" alt="Foto profissional" hidden></div><div class="row"><button id="photoDownload">Baixar em resolução integral</button>
-    <button id="photoUse" class="primary">Usar em design</button></div><p class="status" id="photoStatus" role="status"></p>
+    <div class="quality-photo"><div id="photoQuality" class="center-load" hidden>Carregando qualidade da foto…</div><img id="photoLarge" alt="Foto profissional" hidden></div><div class="row"><button id="photoDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Baixar em resolução integral</button>
+    <button id="photoUse" class="primary"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Usar em design</button></div><p class="status" id="photoStatus" role="status"></p>
   </div>
 </dialog>
 <dialog id="modelDialog" class="drawer">
@@ -55,14 +55,19 @@
   <p id="modelSummary" class="muted"></p><div id="modelPhotos" class="mini-photos"></div><div id="models" class="model-grid"></div>
 </dialog>
 <dialog id="designDialog" class="design-dialog">
-  <div class="row spread"><div><h2 id="designTitle"></h2><small id="designFormat"></small></div><div class="row"><button id="changeModel">Escolher outro modelo</button><button id="designClose" aria-label="Fechar">×</button></div></div>
+  <div class="editor-bar row spread"><div><h2 id="designTitle"></h2><small id="designFormat"></small></div><div class="row"><button id="changeModel"><i class="fa-solid fa-shuffle" aria-hidden="true"></i> Escolher outro modelo</button><button id="designClose" aria-label="Fechar">×</button></div></div>
   <div class="design-grid"><div class="design-stage"><div id="designQuality" class="center-load design-quality" hidden>Carregando qualidade das fotos…</div><canvas id="designCanvas" aria-label="Prévia do design"></canvas></div>
-  <div class="stack"><div id="cropControls" class="crop-controls stack"></div><div id="designFields" class="stack"></div><label class="field">Tamanho do PNG<select id="designScale"><option value="2" selected>Alta resolução · 2160 px de largura</option><option value="1">Padrão · 1080 px de largura</option></select></label><button id="exportDesign" class="primary">Baixar arte PNG</button>
-  <p id="designStatus" class="status" role="status"></p></div></div>
+  <aside class="editor-inspector stack"><nav class="editor-tabs row" aria-label="Ferramentas da arte">
+<button type="button" data-editor-tab="designFields" aria-pressed="true"><i class="fa-solid fa-pen-ruler" aria-hidden="true"></i> Editar</button>
+<button type="button" data-editor-tab="cropControls" aria-pressed="false"><i class="fa-solid fa-crop-simple" aria-hidden="true"></i> Fotos</button>
+<button type="button" data-editor-tab="designCaptionPanel" aria-pressed="false" hidden><i class="fa-solid fa-align-left" aria-hidden="true"></i> Legenda</button>
+</nav><div id="cropControls" class="crop-controls stack" hidden></div><div id="designFields" class="stack"></div>
+<section id="designCaptionPanel" class="stack" hidden><p id="designCaption" class="caption"></p><button id="copyDesignCaption" type="button"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar legenda</button></section><label class="field">Tamanho do PNG<select id="designScale"><option value="2" selected>Alta resolução · 2160 px de largura</option><option value="1">Padrão · 1080 px de largura</option></select></label><button id="exportDesign" class="primary"><i class="fa-solid fa-download" aria-hidden="true"></i> Baixar arte PNG</button>
+  <p id="designStatus" class="status" role="status"></p></aside></div>
 </dialog>
 <dialog id="brandDialog">
   <div class="stack"><div class="row spread"><h2>Minha marca</h2><button data-close="brandDialog" aria-label="Fechar">×</button></div>
-  <div id="brandFields" class="stack"></div><button class="primary" id="saveBrand">Salvar marca</button>
+  <div id="brandFields" class="stack"></div><button class="primary" id="saveBrand"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Salvar marca</button>
   <p id="brandStatus" class="status" role="status"></p></div>
 </dialog>
 <dialog id="previewDialog" class="wide">

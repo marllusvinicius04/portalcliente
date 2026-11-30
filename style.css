@@ -67,3 +67,26 @@ body{background:linear-gradient(152deg,#fff0f2 0%,#fff 37%,#fbf8fa 100%);min-hei
 
 .model-grid:has(>.model-rows){columns:auto}.model-rows{display:grid;gap:22px}.design-row{min-width:0}.design-rail{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(145px,24vw,250px);gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 1px 12px;overscroll-behavior-inline:contain}.design-rail .model-card{display:grid;align-content:start;scroll-snap-align:start;margin:0}.design-rail .model-card canvas{width:100%;height:auto;display:block}.design-row h3{font-size:17px}.design-row .row{margin-top:4px}.design-quality{min-height:180px;align-self:center}.design-stage{position:relative}.quality-photo{min-height:130px}.quality-photo img{display:block;margin:auto}
 
+
+/* Portal MAX workspace */
+:root{--accent:#ad1f46;--ink:#251c2d;--line:#eadfe7;--page:#faf7fb}
+body{font-family:'DM Sans',system-ui,sans-serif;background:#faf7fb}
+.portal-hero{background:radial-gradient(ellipse at 88% 0%,#ee6588 0%,transparent 56%),linear-gradient(110deg,#6a153a,#b82651);box-shadow:0 14px 34px #76143726}
+#refresh{background:#fff;color:#781a42;border-color:#fff;font-weight:750;padding:9px 14px}
+#refresh:hover{background:#fff0f5;color:#5e1030}
+.portal-nav{box-shadow:0 12px 28px #431a3510}
+button i{margin-inline-end:.24em}
+.design-dialog{width:min(1220px,96vw);max-width:96vw;max-height:94dvh;padding:0;border:1px solid #e5d8e2;border-radius:20px;overflow:auto;background:#f8f4f9}
+.design-dialog .editor-bar{position:sticky;top:0;z-index:3;padding:14px 20px;background:#fff;border-bottom:1px solid #ecdfeb}
+.design-dialog .editor-bar h2{font-size:21px;margin:0}
+.design-dialog .design-grid{grid-template-columns:minmax(0,1fr) minmax(290px,345px);align-items:start;gap:0;margin:0}
+.design-dialog .design-stage{border-radius:0;min-height:68dvh;display:grid;place-items:center;padding:24px;background-color:#272334;background-image:radial-gradient(#ffffff22 1px,transparent 1px);background-size:18px 18px}
+.design-dialog #designCanvas{max-height:68dvh;box-shadow:0 18px 46px #151019aa}
+.design-dialog .design-quality{color:#fff}
+.editor-inspector{background:#fff;padding:16px;min-height:68dvh;align-content:start;border-left:1px solid #ecdfeb}
+.editor-tabs{padding:4px;background:#f5eef5;border-radius:11px}
+.editor-tabs button{color:#693351;border:0;background:transparent;padding:6px 9px}
+.editor-tabs button[aria-pressed=true]{background:#fff;color:#942044;box-shadow:0 1px 4px #2c143522;font-weight:700}
+.editor-inspector textarea{background:#fcf8fb}
+.editor-inspector small{color:#664f63}
+@media(max-width:720px){.design-dialog{width:100%;max-width:100%;max-height:100dvh;border-radius:14px 14px 0 0}.design-dialog .editor-bar{padding:10px}.design-dialog .editor-bar h2{font-size:17px}.design-dialog .design-grid{grid-template-columns:1fr}.design-dialog .design-stage{min-height:42dvh;padding:12px}.design-dialog #designCanvas{max-height:44dvh}.editor-inspector{min-height:auto;border-left:0}}
