@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portal MAX</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&amp;family=Barlow+Condensed:wght@400;700&amp;family=Cormorant+Garamond:wght@400;700&amp;family=DM+Sans:wght@400;700&amp;family=Inter:wght@400;700&amp;family=Montserrat:wght@400;700&amp;family=Oswald:wght@400;700&amp;family=Playfair+Display:wght@400;700&amp;family=Poppins:wght@400;700&amp;display=swap"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+<link id="maxStyles" rel="stylesheet" href="./style.css">
+</head><body>
+<header class="bar row spread"><div class="brand"><span class="mark">M</span>Portal MAX</div><button id="logout" hidden>Sair</button></header>
+<main id="login" class="shell">
+  <section class="login stack">
+    <h1>Acessar</h1>
+    <form id="loginForm" class="stack">
+      <label id="urlField" class="field">URL da implantação<input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <label class="field">Chave de acesso<input id="key" type="password" autocomplete="current-password" required></label>
+      <label class="checkbox"><input id="remember" type="checkbox"> Manter conectado neste navegador</label>
+      <button id="enter" class="primary">Entrar</button>
+      <p class="status" id="loginStatus" role="status"></p>
+    </form>
+  </section>
+</main>
+<main id="app" class="shell" hidden>
+  <div class="portal-workspace">
+  <nav class="portal-nav" aria-label="Áreas do Portal MAX">
+    <button id="navAlbums" class="active"><i class="fa-solid fa-images" aria-hidden="true"></i> Álbuns</button>
+    <button id="browseDesigns"><i class="fa-solid fa-store" aria-hidden="true"></i> Modelos</button>
+    <button id="brand"><i class="fa-solid fa-palette" aria-hidden="true"></i> Minha marca</button>
+    <button id="materials" hidden><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Materiais</button>
+  </nav>
+  <div class="portal-content">
+  <header class="portal-hero row spread"><div><h1 id="companyName"></h1><p>Suas fotos, seus modelos e sua marca.</p></div><button id="refresh">Atualizar</button></header>
+  <p id="appStatus" class="status" role="status"></p>
+  <section id="storeView" hidden><h2 class="store-heading">Loja de modelos</h2><div id="storeResults"></div></section>
+  <section id="albumsView"><h2>Álbuns</h2><div id="albums" class="album-grid"></div><p id="emptyAlbums" hidden>Nenhum álbum publicado por enquanto.</p></section>
+  <section id="materialsView" hidden>
+    <button id="materialsBack">← Álbuns</button>
+    <nav class="row title" aria-label="Outros materiais"><button data-mode="design">Conteúdos</button><button data-mode="image">Imagens</button><button data-mode="document">Documentos</button></nav>
+    <div id="portalItems"></div>
+  </section>
+  <section id="albumView" hidden>
+    <button id="backAlbums">← Álbuns</button><h2 id="albumTitle"></h2>
+    <div class="selection row"><strong id="selectedCount"></strong><button id="downloadSelected">Baixar em resolução integral</button>
+    <button id="suggestModels" class="primary">Usar em design</button></div>
+    <p id="albumStatus" class="status" role="status"></p>
+    <div id="photos" class="photo-grid"></div><button id="morePhotos" class="more">Carregar mais fotos</button>
+  </section>
+  </div></div>
+</main>
+<div id="portalWait" class="portal-wait" hidden><div class="center-load" role="status">Carregando…</div></div>
+<dialog id="photoDialog" class="wide">
+  <div class="stack"><div class="row spread"><h2 id="photoTitle"></h2><button data-close="photoDialog" aria-label="Fechar">×</button></div>
+    <div class="quality-photo"><div id="photoQuality" class="center-load" hidden>Carregando qualidade da foto…</div><img id="photoLarge" alt="Foto profissional" hidden></div><div class="row"><button id="photoDownload">Baixar em resolução integral</button>
+    <button id="photoUse" class="primary">Usar em design</button></div><p class="status" id="photoStatus" role="status"></p>
+  </div>
+</dialog>
+<dialog id="modelDialog" class="drawer">
+  <div class="row spread"><h2>Escolher design</h2><button data-close="modelDialog" aria-label="Fechar">×</button></div>
+  <p id="modelSummary" class="muted"></p><div id="modelPhotos" class="mini-photos"></div><div id="models" class="model-grid"></div>
+</dialog>
+<dialog id="designDialog" class="design-dialog">
+  <div class="row spread"><div><h2 id="designTitle"></h2><small id="designFormat"></small></div><div class="row"><button id="changeModel">Escolher outro modelo</button><button id="designClose" aria-label="Fechar">×</button></div></div>
+  <div class="design-grid"><div class="design-stage"><div id="designQuality" class="center-load design-quality" hidden>Carregando qualidade das fotos…</div><canvas id="designCanvas" aria-label="Prévia do design"></canvas></div>
+  <div class="stack"><div id="cropControls" class="crop-controls stack"></div><div id="designFields" class="stack"></div><label class="field">Tamanho do PNG<select id="designScale"><option value="2" selected>Alta resolução · 2160 px de largura</option><option value="1">Padrão · 1080 px de largura</option></select></label><button id="exportDesign" class="primary">Baixar arte PNG</button>
+  <p id="designStatus" class="status" role="status"></p></div></div>
+</dialog>
+<dialog id="brandDialog">
+  <div class="stack"><div class="row spread"><h2>Minha marca</h2><button data-close="brandDialog" aria-label="Fechar">×</button></div>
+  <div id="brandFields" class="stack"></div><button class="primary" id="saveBrand">Salvar marca</button>
+  <p id="brandStatus" class="status" role="status"></p></div>
+</dialog>
+<dialog id="previewDialog" class="wide">
+  <div class="stack">
+    <div class="row spread"><h2 id="previewName"></h2><button id="previewClose" type="button" aria-label="Fechar">×</button></div>
+    <div class="preview" style="aspect-ratio:auto;min-height:72px"><img id="large" alt="" style="max-height:62dvh;width:auto;max-width:100%" hidden></div>
+    <p id="previewCaption" class="caption" hidden></p>
+    <div id="previewActions" class="row"></div>
+    <p id="previewStatus" class="status" role="status"></p>
+  </div>
+</dialog>
+
+<script src="./script.js" defer></script>
+</body></html>
