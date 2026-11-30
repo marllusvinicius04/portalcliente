@@ -136,3 +136,7 @@ button.primary,#designPanel .workbar button.primary,#photoPanel .top button.prim
 .portal-hero p{color:#ffffff}.portal-hero #refresh{background:#ffffff;color:#000000}
 #designPanel .stage,#photoPanel .stage,.design-dialog .design-stage{background-color:#000000}
 @media(max-width:700px){.max-brand-logo{width:110px;height:36px}}
+
+.max-promo{margin:0 0 16px;padding:14px 16px;border:1px solid #f3d1d3;border-left:4px solid #f52c34;border-radius:10px;background:#fff6f6;color:#000}
+.max-promo h2{margin:0 0 5px}.max-promo p,.model-intro{margin:5px 0 0;color:#595959;line-height:1.45}.max-promo-footer{margin:20px 0 0}.model-intro{margin-bottom:12px}
+#downloadOptions button:not(:disabled){cursor:pointer}

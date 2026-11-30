@@ -109,7 +109,7 @@ function setupLogin(role,enter,exit) {
       msg('loginStatus','');
       if (remember && !stored) msg('appStatus','O navegador impediu salvar o acesso.');
     } catch (error) {
-      if (restoring && error.code === 'AUTH') { storage(keyName(apiURL),''); $('remember').checked=false; }
+      if (restoring && error.code === 'AUTH') { storage(keyName(apiURL),''); $('remember').checked=true; }
       else if (restoring) keyBox.value=key;
       session=null; accessKey=''; msg('loginStatus',error.message);
     } finally { busy=false; $('enter').disabled=false; keyBox.disabled=false; urlBox.disabled=false; }
@@ -118,7 +118,7 @@ function setupLogin(role,enter,exit) {
   $('logout').onclick=async()=>{
     if (exit && await exit() === false) return;
     storage(keyName(apiURL),''); session=null; accessKey='';
-    $('remember').checked=false; $('app').hidden=true; $('logout').hidden=true; $('login').hidden=false; keyBox.focus();
+    $('remember').checked=true; $('app').hidden=true; $('logout').hidden=true; $('login').hidden=false; keyBox.focus();
   };
   const saved=storage(keyName(urlBox.value.trim()));
   if (saved) { $('remember').checked=true; connect(saved,true,true); }
@@ -555,8 +555,9 @@ function renderPhotos() {
 async function viewPhoto(photo) {
   const album=state.album.id, dialog=$('photoDialog');
   $('photoTitle').textContent=photo.name;$('photoLarge').hidden=true;$('photoQuality').hidden=false;
-  $('photoUse').onclick=()=>{dialog.close();showModels([photo.id]);};
-  $('photoDownload').onclick=()=>run($('photoDownload'),'photoStatus',async()=>download(await file(album,photo.id),photo.name));
+  const use=$('photoUse'),save=$('photoDownload');
+  use.disabled=save.disabled=true;
+  use.onclick=save.onclick=null;
   openDialog(dialog);msg('photoStatus','Carregando foto…',true);
   const token=Symbol();viewPhoto.token=token;
   try{
@@ -567,23 +568,41 @@ async function viewPhoto(photo) {
       const image=new Image();image.src=url;await image.decode();
       if(!dialog.open || viewPhoto.token!==token){URL.revokeObjectURL(url);return;}
       $('photoLarge').src=url;$('photoLarge').hidden=false;$('photoQuality').hidden=true;msg('photoStatus','');
+      use.onclick=()=>{dialog.close();void showModels([photo.id]);};
+      save.onclick=()=>download(blob,photo.name);
+      use.disabled=save.disabled=false;
       dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
     }catch(error){URL.revokeObjectURL(url);throw error;}
   }catch(error){
     if(dialog.open && viewPhoto.token===token){$('photoQuality').hidden=true;msg('photoStatus',error.message);}
   }
 }
-async function downloadSelection() {
-  const album=state.album, names=photoMap(), selected=[...state.selected];
-  if (selected.length===1) {
-    const id=selected[0];download(await file(album.id,id),names.get(id).name);return;
-  }
-  const archive=new ZipArchive();
+async function downloadSelection(mode,statusId){
+  const album=state.album,names=photoMap(),selected=[...state.selected];
+  const archive=mode==='zip' ? new ZipArchive() : null;
   for(const [index,id] of selected.entries()){
-    msg('albumStatus','Baixando '+(index+1)+' de '+selected.length+'…',true);
-    await archive.add(String(index+1).padStart(3,'0')+'-'+safeName(names.get(id).name),await file(album.id,id));
+    msg(statusId,'Preparando foto '+(index+1)+' de '+selected.length+'…',true);
+    const blob=await file(album.id,id),name=names.get(id).name;
+    if(archive)await archive.add(String(index+1).padStart(3,'0')+'-'+safeName(name),blob);
+    else download(blob,name);
   }
-  download(archive.finish(),album.name+'.zip');
+  if(archive)download(archive.finish(),album.name+'.zip');
+}
+function chooseDownloads(){
+  if(state.selected.size<2)return run($('downloadSelected'),'albumStatus',()=>downloadSelection('mass','albumStatus'));
+  const dialog=$('downloadOptions'),close=$('downloadClose'),mass=$('downloadMass'),zip=$('downloadZip');
+  $('downloadSummary').textContent=state.selected.size+' fotos em resolução integral.';
+  msg('downloadStatus','');
+  const start=mode=>async()=>{
+    close.disabled=mass.disabled=zip.disabled=true;
+    try{await downloadSelection(mode,'downloadStatus');dialog.close();}
+    catch(error){msg('downloadStatus',error.message);}
+    finally{close.disabled=mass.disabled=zip.disabled=false;}
+  };
+  close.onclick=()=>dialog.close();
+  mass.onclick=start('mass');zip.onclick=start('zip');
+  dialog.oncancel=event=>{if(close.disabled)event.preventDefault();};
+  openDialog(dialog);
 }
 function bitmapBlob(blob) { return createImageBitmap(blob); }
 async function loadBitmap(key,fetchBlob) {
@@ -654,9 +673,8 @@ async function showModelChoices(ids,album,photos) {
   const valid=()=>showModels.token===token && dialog.open;
   const timer=setTimeout(()=>{if(valid())waiting.textContent='Quase lá… Estamos finalizando suas prévias.';},2500);
   try {
-    const catalog=await api('portal:catalog');
+    const catalog=state.catalog;
     if(!valid())return;
-    state.catalog.models=catalog.models;
     const models=shuffleModels(catalog.models.filter(model=>model.count===ids.length));
     if(!models.length){host.textContent='Ainda não há modelos para essa quantidade de fotos.';return;}
     await renderModelCards(gallery,models,async model=>{
@@ -729,8 +747,7 @@ async function drawModelCard(model,canvas,card){
     const preview=cardComposition(doc),brand=snapshotBrand();
     const render=()=>paint(canvas,preview,model.id,[],brand,false,.25);
     render();
-    await Promise.allSettled([warmBrand(brand),warmModel(preview,model.id,[],null,new Map(),{...brand,logo:''})]);
-    if(card.isConnected)render();
+    void Promise.allSettled([warmBrand(brand),warmModel(preview,model.id,[],null,new Map(),{...brand,logo:''})]).then(()=>{if(card.isConnected)render();});
   }catch{
     if(card.isConnected)canvas.title='Prévia indisponível. Clique para tentar abrir o modelo.';
   }
@@ -756,12 +773,9 @@ async function renderModelCards(container,models,choose,ready){
   });
   showRails(container,cards);
   const render=card=>{const {model,canvas}=previews.get(card);return drawModelCard(model,canvas,card);};
-  if(ready){
-    let cursor=0;
-    const worker=async()=>{while(ready() && cursor<cards.length)await render(cards[cursor++]);};
-    await Promise.all(Array.from({length:Math.min(4,cards.length)},worker));
-    return;
-  }
+  const first=ready?cards.splice(0,4):[];
+  if(first.length)await Promise.race(first.map(render));
+  if(ready && !ready())return;
   if(typeof IntersectionObserver==='undefined'){cards.forEach(render);return;}
   const observer=new IntersectionObserver(entries=>{
     for(const entry of entries){
@@ -991,7 +1005,7 @@ $('morePhotos').onclick=()=>run($('morePhotos'),'albumStatus',async()=>{
   if(state.album?.id!==album)return;
   state.photos.push(...photos);state.next=next;renderPhotos();
 });
-$('downloadSelected').onclick=()=>run($('downloadSelected'),'albumStatus',downloadSelection);
+$('downloadSelected').onclick=chooseDownloads;
 $('suggestModels').onclick=()=>run($('suggestModels'),'albumStatus',async()=>{
   const ids=[...state.selected];
   if(!pendingModel){void showModels(ids);return;}
