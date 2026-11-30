@@ -648,7 +648,7 @@ async function showModelChoices(ids,album,photos) {
   const token=Symbol();showModels.token=token;
   openDialog(dialog);
   $('modelSummary').textContent='';$('modelPhotos').replaceChildren();
-  $('models').replaceChildren(loader('Carregando prévias…'));
+  $('models').replaceChildren(loader('Carregando modelos…'));
   try {
     const catalog=await api('portal:catalog');
     if(showModels.token!==token || !dialog.open)return;
@@ -669,11 +669,13 @@ async function showModelChoices(ids,album,photos) {
     $('models').append(node('p','Ainda não há modelos publicados para '+ids.length+' foto(s).'));
     return;
   }
-  $('models').replaceChildren(loader('Preparando as prévias…'));
-  const cards=await prepareCards(models,ids,album,photos,brand,(model,doc)=>{
+  renderModelCards($('models'),models,async model=>{
+    const {doc,count}=await getTemplate(model);
+    if(showModels.token!==token || !dialog.open)return;
+    if(count!==ids.length)throw new Error('O modelo mudou. Atualize a galeria.');
+    doc.title=model.name;
     dialog.close();openDesign({doc,model,ids,album,photos,brand});
-  },()=>showModels.token===token && dialog.open,cards=>showRails($('models'),cards));
-  if(showModels.token===token && dialog.open)showRails($('models'),cards);
+  });
 }
 function shuffleModels(models){
   const list=[...models];
@@ -682,8 +684,9 @@ function shuffleModels(models){
 }
 function showRails(container,cards){
   const rows=node('div',null,'model-rows');
-  for(const [height,title] of [[1920,'Stories'],[1350,'Feed']]){
-    const matches=cards.filter(card=>Number(card.dataset.height)===height);
+  const categories=[...new Set(cards.map(card=>card.dataset.category))];
+  for(const title of categories){
+    const matches=cards.filter(card=>card.dataset.category===title);
     if(!matches.length)continue;
     const section=node('section',null,'design-row'),heading=node('div',null,'row spread');
     const rail=node('div',null,'design-rail');rail.tabIndex=0;rail.setAttribute('aria-label',title);
@@ -700,31 +703,31 @@ function showRails(container,cards){
 }
 function loader(text) {const el=node('div',text,'center-load');el.setAttribute('role','status');return el;}
 const templateDocs=new Map();
-async function prepareCards(models,ids,album,photos,brand,choose,valid,onReady){
-  const cards=[];
-  for(let offset=0;offset<models.length;offset+=3){
-    if(!valid())return [];
-    const batch=await Promise.all(models.slice(offset,offset+3).map(async model=>{
-    const card=node('article',null,'model-card');card.dataset.height=model.height;
-    try{
-      if(!templateDocs.has(model.id+':'+model.version)){
-        templateDocs.set(model.id+':'+model.version,await api('portal:model',{id:model.id}));
-      }
-      const {doc,count}=templateDocs.get(model.id+':'+model.version);
-      if(ids.length && count!==ids.length)return null;
-      await warmBrand(brand);
-      await warmModel(doc,model.id,ids,album,photos,brand);
-      const preview=node('canvas');paint(preview,doc,model.id,ids,brand,false,.25);
-      const open=button('',()=>choose(model,doc),'preview-hit');open.setAttribute('aria-label','Usar '+model.name);open.append(preview);
-      card.append(open,node('strong',model.name),node('small',format(model.height)+' · '+count+' foto(s)'),button('Usar modelo',()=>choose(model,doc),'primary'));
-    }catch{card.append(node('strong',model.name),node('small','Prévia indisponível. Atualize para tentar novamente.'));}
-    return card;
-    }));
-    if(!valid())return [];
-    cards.push(...batch.filter(Boolean));
-    if(onReady && cards.length)onReady(cards);
-  }
-  return cards;
+async function getTemplate(model){
+  const key=model.id+':'+model.version;
+  if(!templateDocs.has(key))templateDocs.set(key,api('portal:model',{id:model.id}).catch(error=>{templateDocs.delete(key);throw error;}));
+  return clone(await templateDocs.get(key));
+}
+function parseModel(model){
+  const separator=' ⟦MAX:',index=model.name.lastIndexOf(separator);
+  if(index<0 || !model.name.endsWith('⟧'))return {...model,category:'Outros modelos'};
+  return {...model,name:model.name.slice(0,index),category:model.name.slice(index+separator.length,-1) || 'Outros modelos'};
+}
+function renderModelCards(container,models,choose){
+  const cards=models.map(parseModel).map(model=>{
+    const card=node('article',null,'model-card');card.dataset.category=model.category;
+    const placeholder=node('span',null,'model-landscape');placeholder.setAttribute('aria-hidden','true');
+    const note=node('small','');note.setAttribute('role','status');note.hidden=true;
+    const select=button('',async()=>{
+      select.disabled=true;note.hidden=false;note.textContent='Carregando prévia…';
+      try{await choose(model);note.hidden=true;}
+      catch(error){note.textContent=error.message;}
+      finally{select.disabled=false;}
+    },'model-select');
+    select.append(placeholder,node('strong',model.name),node('small',format(model.height)+' · '+model.count+' foto(s)'));
+    card.append(select,note);return card;
+  });
+  showRails(container,cards);
 }
 function companyCaption(value){
   const company=session?.company?.name || '';
@@ -905,13 +908,24 @@ async function browseStore(){
     const {models}=await api('portal:catalog');
     if(!valid())return;
     const chosen=shuffleModels(models);
-    const cards=await prepareCards(chosen,[],null,new Map(),snapshotBrand(),(model,doc)=>{
-      pendingModel={model,doc};
-      showAlbums();
-      msg('appStatus','Modelo '+model.name+' selecionado. Abra um álbum e selecione '+model.count+' foto(s).');
-    },valid,cards=>showRails(box,cards));
-    if(!valid())return;
-    showRails(box,cards);
+    renderModelCards(box,chosen,async model=>{
+      const {doc}=await getTemplate(model);
+      const brand=snapshotBrand(),photos=new Map();
+      await warmBrand(brand);
+      await warmModel(doc,model.id,[],null,photos,brand);
+      if(!valid())return;
+      doc.title=model.name;
+      const canvas=$('storePreviewCanvas');
+      paint(canvas,doc,model.id,[],brand,false,.4);
+      $('storePreviewName').textContent=model.name;
+      $('storePreviewUse').onclick=()=>{
+        $('storePreviewDialog').close();
+        pendingModel={model,doc};
+        showAlbums();
+        msg('appStatus','Modelo '+model.name+' selecionado. Abra um álbum e selecione '+model.count+' foto(s).');
+      };
+      openDialog($('storePreviewDialog'));
+    });
   }catch(error){if(valid())box.replaceChildren(node('p',error.message));}
 }
 $('browseDesigns').onclick=browseStore;

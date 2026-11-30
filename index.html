@@ -50,6 +50,10 @@
     <button id="photoUse" class="primary"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Usar em design</button></div><p class="status" id="photoStatus" role="status"></p>
   </div>
 </dialog>
+<dialog id="storePreviewDialog" class="wide">
+  <div class="stack"><div class="row spread"><h2 id="storePreviewName"></h2><button data-close="storePreviewDialog" aria-label="Fechar">×</button></div>
+  <canvas id="storePreviewCanvas" aria-label="Prévia do modelo"></canvas><button id="storePreviewUse" class="primary">Usar modelo</button></div>
+</dialog>
 <dialog id="modelDialog" class="drawer">
   <div class="row spread"><h2>Escolher design</h2><button data-close="modelDialog" aria-label="Fechar">×</button></div>
   <p id="modelSummary" class="muted"></p><div id="modelPhotos" class="mini-photos"></div><div id="models" class="model-grid"></div>

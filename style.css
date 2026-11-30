@@ -90,3 +90,9 @@ button i{margin-inline-end:.24em}
 .editor-inspector textarea{background:#fcf8fb}
 .editor-inspector small{color:#664f63}
 @media(max-width:720px){.design-dialog{width:100%;max-width:100%;max-height:100dvh;border-radius:14px 14px 0 0}.design-dialog .editor-bar{padding:10px}.design-dialog .editor-bar h2{font-size:17px}.design-dialog .design-grid{grid-template-columns:1fr}.design-dialog .design-stage{min-height:42dvh;padding:12px}.design-dialog #designCanvas{max-height:44dvh}.editor-inspector{min-height:auto;border-left:0}}
+
+.model-select{width:100%;display:grid;gap:8px;padding:0;border:0;text-align:left;background:#fff;color:inherit}
+.model-select:disabled{opacity:.7}
+.model-landscape{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;border-radius:8px;background:radial-gradient(circle at 72% 28%,#fff0e0 0 9%,transparent 9.5%),linear-gradient(145deg,#f8c9d7,#b84f77)}
+.model-landscape::after{content:'';position:absolute;inset:15% 0 0;background:#ffffff65;clip-path:polygon(0 100%,0 77%,29% 34%,51% 70%,76% 18%,100% 66%,100% 100%)}
+#storePreviewCanvas{display:block;max-width:100%;max-height:62dvh;width:auto;height:auto;justify-self:center}
