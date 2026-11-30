@@ -713,10 +713,40 @@ function parseModel(model){
   if(index<0 || !model.name.endsWith('⟧'))return {...model,category:'Outros modelos'};
   return {...model,name:model.name.slice(0,index),category:model.name.slice(index+separator.length,-1) || 'Outros modelos'};
 }
+function cardComposition(doc){
+  const draft=clone(doc);
+  for(const layer of draft.layers){
+    if(layer.type!=='image' || layer.slot)continue;
+    const coversPage=layer.x<=1 && layer.y<=1 && layer.x+layer.w>=doc.width-1 && layer.y+layer.h>=doc.height-1;
+    if(coversPage || /fundo|background/i.test(layer.label || '')){
+      layer.asset='';
+      layer.samplePhoto=true;
+    }
+  }
+  return draft;
+}
+async function drawModelCard(model,canvas,card){
+  try{
+    const {doc}=await getTemplate(model);
+    if(!card.isConnected)return;
+    const preview=cardComposition(doc),brand=snapshotBrand();
+    const render=()=>paint(canvas,preview,model.id,[],brand,false,.25);
+    render();
+    await Promise.allSettled([warmBrand(brand),warmModel(preview,model.id,[],null,new Map(),{...brand,logo:''})]);
+    if(card.isConnected)render();
+  }catch{
+    if(card.isConnected)canvas.title='Prévia indisponível. Clique para tentar abrir o modelo.';
+  }
+}
 function renderModelCards(container,models,choose){
+  const previews=new Map();
   const cards=models.map(parseModel).map(model=>{
     const card=node('article',null,'model-card');card.dataset.category=model.category;
-    const placeholder=node('span',null,'model-landscape');placeholder.setAttribute('aria-hidden','true');
+    const frame=node('span',null,'model-landscape');
+    const canvas=node('canvas');canvas.width=270;canvas.height=Math.round(model.height/4);
+    canvas.setAttribute('aria-label','Prévia de '+model.name);
+    frame.style.aspectRatio='1080 / '+model.height;
+    frame.append(canvas);previews.set(card,{model,canvas});
     const note=node('small','');note.setAttribute('role','status');note.hidden=true;
     const select=button('',async()=>{
       select.disabled=true;note.hidden=false;note.textContent='Carregando prévia…';
@@ -724,10 +754,24 @@ function renderModelCards(container,models,choose){
       catch(error){note.textContent=error.message;}
       finally{select.disabled=false;}
     },'model-select');
-    select.append(placeholder,node('strong',model.name),node('small',format(model.height)+' · '+model.count+' foto(s)'));
+    select.append(frame,node('strong',model.name),node('small',format(model.height)+' · '+model.count+' foto(s)'));
     card.append(select,note);return card;
   });
   showRails(container,cards);
+  const render=card=>{const {model,canvas}=previews.get(card);void drawModelCard(model,canvas,card);};
+  if(typeof IntersectionObserver==='undefined'){cards.forEach(render);return;}
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.target.isConnected){observer.unobserve(entry.target);continue;}
+      if(!entry.isIntersecting)continue;
+      observer.unobserve(entry.target);
+      render(entry.target);
+    }
+  });
+  renderModelCards.observers ||= new Map();
+  renderModelCards.observers.get(container)?.disconnect();
+  renderModelCards.observers.set(container,observer);
+  cards.forEach(card=>observer.observe(card));
 }
 function companyCaption(value){
   const company=session?.company?.name || '';

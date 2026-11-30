@@ -96,3 +96,4 @@ button i{margin-inline-end:.24em}
 .model-landscape{position:relative;display:block;aspect-ratio:4/3;overflow:hidden;border-radius:8px;background:radial-gradient(circle at 72% 28%,#fff0e0 0 9%,transparent 9.5%),linear-gradient(145deg,#f8c9d7,#b84f77)}
 .model-landscape::after{content:'';position:absolute;inset:15% 0 0;background:#ffffff65;clip-path:polygon(0 100%,0 77%,29% 34%,51% 70%,76% 18%,100% 66%,100% 100%)}
 #storePreviewCanvas{display:block;max-width:100%;max-height:62dvh;width:auto;height:auto;justify-self:center}
+.model-landscape canvas{position:relative;z-index:1;display:block;width:100%;height:auto}
