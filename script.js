@@ -126,7 +126,6 @@ function setupLogin(role,enter,exit) {
 
 
 const images = new Map(), duotoneCache = new Map();
-function layerColor(item,brand) { return item.colorSlot==='' ? item.color : (brand.colors[Number(item.colorSlot)] || item.color); }
 function fontFor(item,brand) { return item.fontRole ? (brand[item.fontRole] || item.font) : item.font; }
 function fontSpec(item,brand) { return [item.italic?'italic':'normal',item.bold?'700':'400',item.size+'px','"'+fontFor(item,brand)+'", sans-serif'].join(' '); }
 function layerAsset(item,brand) { return item.slot==='logo' ? brand.logo : item.asset; }
@@ -170,9 +169,9 @@ function withDuotone(bitmap,asset,effect,max) {
 function drawLayer(painter,item,preview,brand,pixelScale=1) {
   const {w,h}=item;
   painter.save();painter.translate(item.x+w/2,item.y+h/2);painter.rotate(item.rotation*Math.PI/180);painter.scale(item.flipX?-1:1,item.flipY?-1:1);painter.translate(-w/2,-h/2);
-  painter.globalAlpha=item.opacity/100;painter.fillStyle=layerColor(item,brand);
+  painter.globalAlpha=item.opacity/100;painter.fillStyle=item.color;
   if(item.shadow?.enabled){
-    painter.shadowColor=brand.colors[Number(item.shadow.colorSlot || NaN)] || item.shadow.color;painter.shadowBlur=item.shadow.blur*pixelScale;
+    painter.shadowColor=item.shadow.color;painter.shadowBlur=item.shadow.blur*pixelScale;
     painter.shadowOffsetX=item.shadow.x*pixelScale;painter.shadowOffsetY=item.shadow.y*pixelScale;
   }
   if(item.type==='text'){
@@ -188,13 +187,11 @@ function drawLayer(painter,item,preview,brand,pixelScale=1) {
     if(bitmap){
       const scale=item.fit==='contain'?Math.min(w/bitmap.width,h/bitmap.height):Math.max(w/bitmap.width,h/bitmap.height);
       const iw=bitmap.width*scale,ih=bitmap.height*scale;
-      const effect=item.duotone?.enabled ? {...item.duotone,
-        light:brand.colors[Number(item.duotone.lightSlot || NaN)] || item.duotone.light,
-        dark:brand.colors[Number(item.duotone.darkSlot || NaN)] || item.duotone.dark} : item.duotone;
+      const effect=item.duotone;
       const source=withDuotone(bitmap,asset,effect,Math.min(4608,Math.max(256,iw*pixelScale,ih*pixelScale)));
       if(item.blur)painter.filter='blur('+item.blur*pixelScale+'px)';
       if(item.shadow?.enabled){
-        painter.fillStyle=brand.colors[Number(item.shadow.colorSlot || NaN)] || item.shadow.color;painter.fillRect(0,0,w,h);painter.shadowColor='transparent';
+        painter.fillStyle=item.shadow.color;painter.fillRect(0,0,w,h);painter.shadowColor='transparent';
       }
       painter.beginPath();painter.rect(0,0,w,h);painter.clip();painter.drawImage(source,(w-iw)*(item.cropX ?? .5),(h-ih)*(item.cropY ?? .5),iw,ih);
     }else if(item.samplePhoto){
@@ -217,7 +214,7 @@ function drawLayer(painter,item,preview,brand,pixelScale=1) {
     else if(['glow','softShadow'].includes(item.type)){
       painter.save();painter.scale(w/2,h/2);
       const glow=painter.createRadialGradient(1,1,0,1,1,1);
-      const [r,g,b]=hexRGB(layerColor(item,brand));
+      const [r,g,b]=hexRGB(item.color);
       glow.addColorStop(0,'rgba('+[r,g,b,1].join(',')+')');
       glow.addColorStop(.42,'rgba('+[r,g,b,.58].join(',')+')');
       glow.addColorStop(1,'rgba('+[r,g,b,0].join(',')+')');
@@ -233,7 +230,7 @@ function drawLayer(painter,item,preview,brand,pixelScale=1) {
       }));
     }else{
       if(item.type==='gradient'){
-        const gradient=painter.createLinearGradient(0,0,w,h);gradient.addColorStop(0,layerColor(item,brand));gradient.addColorStop(1,brand.colors[Number(item.color2Slot || NaN)] || item.color2);
+        const gradient=painter.createLinearGradient(0,0,w,h);gradient.addColorStop(0,item.color);gradient.addColorStop(1,item.color2);
         painter.fillStyle=gradient;
       }
       painter.rect(0,0,w,h);
@@ -244,7 +241,7 @@ function drawLayer(painter,item,preview,brand,pixelScale=1) {
 }
 function renderArt(painter,preview,composition,brand,pixelScale=1) {
   painter.clearRect(0,0,composition.width,composition.height);
-  painter.fillStyle=composition.backgroundSlot===''?composition.background:(brand.colors[Number(composition.backgroundSlot)] || composition.background);
+  painter.fillStyle=composition.background;
   painter.fillRect(0,0,composition.width,composition.height);
   for(const item of composition.layers)if(!item.hidden)drawLayer(painter,item,preview,brand,pixelScale);
 }
@@ -457,7 +454,6 @@ for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>
 };
 $('previewClose').onclick=()=>$('previewDialog').close();
 $('previewDialog').addEventListener('close',()=>{previewId++;});
-const paletteNames = ['Cor principal','Cor secundária','Cor de destaque','Cor de base'];
 const state = {album:null,photos:[],next:null,selected:new Set(),catalog:null,kit:null,editor:null};
 const photoMap = () => new Map(state.photos.map(photo => [photo.id,photo]));
 const file = (album,id) => api('portal:photo',{album,id}).then(asBlob);
@@ -465,10 +461,6 @@ const setBusy = (control,value) => { control.disabled=value; };
 const label = (text,field) => {
   const el=node('label',text,'field');el.append(field);return el;
 };
-const colorInputs = colors => colors.map((color,i)=>{
-  const control=node('input');control.type='color';control.value=color;
-  return {control,field:label(paletteNames[i],control)};
-});
 function openDialog(dialog) {
   if (!dialog.open) dialog.showModal();
 }
@@ -829,7 +821,8 @@ function openDesign(selection) {
     msg('designStatus','Falha ao carregar as fotos em alta qualidade. '+error.message);
   });
 
-  configureCrop(editor,refresh);
+  const selectColor=configureColors(editor,refresh);
+  configureCrop(editor,refresh,selectColor);
   $('changeModel').onclick=()=>{
     if($('exportDesign').disabled && $('designQuality').hidden)return;
     $('designDialog').close();
@@ -843,11 +836,6 @@ function openDesign(selection) {
     field.oninput=()=>{field.value=field.value.slice(0,field.maxLength);layer.text=field.value;counter.textContent=field.value.length+' / '+field.maxLength+' caracteres';refresh();};
     controls.append(label(layer.label || (index===0?'Título':'Texto '+(index+1)),field),counter);
   }
-  const colors=colorInputs(editor.brand.colors);
-  for(const [index,entry] of colors.entries()){
-    entry.control.oninput=()=>{editor.brand.colors[index]=entry.control.value;refresh();};
-  }
-  const palette=node('div',null,'palette');palette.append(...colors.map(entry=>entry.field));controls.append(palette);
   if(editor.doc.layers.some(layer=>layer.slot==='logo')){
     const logo=node('input');logo.type='checkbox';logo.checked=!!editor.brand.logo;
     const stored=editor.brand.logo;
@@ -864,11 +852,78 @@ function openDesign(selection) {
   }
   refresh();openDialog($('designDialog'));
 }
-function configureCrop(editor,refresh){
+function configureColors(editor,refresh){
+  const layers=editor.doc.layers;
+  const groups=new Set();
+  const targets=[];
+  const select=node('select');
+  select.append(new Option('Fundo da arte',0));
+  for(const [index,layer] of layers.entries()){
+    if(layer.hidden || layer.type==='image' || (layer.group && groups.has(layer.group)))continue;
+    const name=layer.label || (layer.type==='text'?layer.text.slice(0,40):'Elemento '+(index+1));
+    if(layer.group)groups.add(layer.group);
+    targets.push(layer);
+    select.append(new Option(layer.group?'Grupo · '+name:name,targets.length));
+  }
+  const color=node('input');color.type='color';
+  const end=node('input');end.type='color';
+  const endField=label('Cor final do degradê',end);
+  const current=()=>targets[Number(select.value)-1];
+  const sync=()=>{
+    const layer=current();
+    color.value=(layer?layer.color:editor.doc.background) || '#000000';
+    endField.hidden=layer?.type!=='gradient' || !!layer.group;
+    if(!endField.hidden)end.value=layer.color2;
+  };
+  select.onchange=sync;
+  color.oninput=()=>{
+    const layer=current();
+    if(!layer){
+      editor.doc.background=color.value;
+      editor.doc.backgroundSlot='';
+    }else{
+      const members=layer.group?layers.filter(item=>item.group===layer.group && item.type!=='image'):[layer];
+      for(const member of members){
+        member.color=color.value;
+        member.colorSlot='';
+        if(layer.group && member.type==='gradient'){
+          member.color2=color.value;
+          member.color2Slot='';
+        }
+      }
+    }
+    refresh();
+  };
+  end.oninput=()=>{
+    const layer=current();
+    layer.color2=end.value;
+    layer.color2Slot='';
+    refresh();
+  };
+  const panel=$('designColorControls');
+  panel.replaceChildren(node('strong','Cores da arte'),
+    node('small','Toque em um elemento na arte para abrir a paleta.'),
+    label('Elemento ou grupo',select),label('Escolher cor',color),endField);
+  sync();
+  return layer=>{
+    const index=layer?targets.findIndex(item=>item===layer || (layer.group && item.group===layer.group)):-1;
+    if(layer && index<0)return;
+    select.value=index+1;
+    sync();
+    color.focus({preventScroll:true});
+    try{
+      if(typeof color.showPicker==='function')color.showPicker();
+      else color.click();
+    }catch{
+      color.click();
+    }
+  };
+}
+function configureCrop(editor,refresh,selectColor){
   const layers=editor.doc.layers.filter(layer=>!layer.hidden && layer.slot==='photo');
   const panel=$('cropControls'),canvas=$('designCanvas');
   panel.replaceChildren();
-  if(!layers.length)return;
+
   const select=node('select');
   for(const [index,layer] of layers.entries())select.append(new Option(layer.label || 'Foto '+(index+1),index));
   const axis=()=>{const input=node('input');Object.assign(input,{type:'range',min:0,max:100});return input;};
@@ -878,10 +933,10 @@ function configureCrop(editor,refresh){
   select.onchange=sync;
   x.oninput=()=>{layer().cropX=Number(x.value)/100;refresh();};
   y.oninput=()=>{layer().cropY=Number(y.value)/100;refresh();};
-  panel.append(node('strong','Enquadramento'),node('small','Clique e arraste a foto na arte ou use os controles.'),
+  if(layers.length)panel.append(node('strong','Enquadramento'),node('small','Clique e arraste a foto na arte ou use os controles.'),
     label('Foto',select),label('Horizontal',x),label('Vertical',y),
     button('Centralizar foto',()=>{layer().cropX=.5;layer().cropY=.5;sync();refresh();}));
-  sync();
+  if(layers.length)sync();
   let drag=null;
   function point(event){
     const box=canvas.getBoundingClientRect();
@@ -891,10 +946,23 @@ function configureCrop(editor,refresh){
     const dx=p.x-l.x-l.w/2,dy=p.y-l.y-l.h/2,r=-(l.rotation || 0)*Math.PI/180;
     return {x:(dx*Math.cos(r)-dy*Math.sin(r))*(l.flipX?-1:1),y:(dx*Math.sin(r)+dy*Math.cos(r))*(l.flipY?-1:1)};
   }
+  const hit=event=>{
+    const p=point(event);
+    return editor.doc.layers.findLast(layer=>{
+      if(layer.hidden || layer.opacity===0)return false;
+      if(layer.type==='image' && layer.slot==='logo' && !editor.brand.logo)return false;
+      const q=local(p,layer);
+      return Math.abs(q.x)<=layer.w/2 && Math.abs(q.y)<=layer.h/2;
+    });
+  };
+  canvas.onclick=event=>{
+    const layer=hit(event);
+    if(layer?.type!=='image')selectColor(layer);
+  };
   canvas.onpointerdown=event=>{
     if(event.button!==0)return;
     const p=point(event);
-    const index=layers.findLastIndex(l=>{const q=local(p,l);return Math.abs(q.x)<=l.w/2 && Math.abs(q.y)<=l.h/2;});
+    const index=layers.indexOf(hit(event));
     if(index<0)return;
     select.value=index;sync();
     const l=layer(),id=editor.ids[index],bitmap=images.get(photoKey(id,true))?.bitmap || images.get(photoKey(id,false))?.bitmap;
@@ -943,14 +1011,13 @@ $('designDialog').addEventListener('close',()=>{
 });
 function brandDialog(){
   const dialog=$('brandDialog');
-  const colors=colorInputs(state.kit.colors);
   const upload=node('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp';
   const remove=node('input');remove.type='checkbox';
-  $('brandFields').replaceChildren(...colors.map(entry=>entry.field),label('Enviar logo da empresa',upload),label('Remover logo atual',remove));
+  $('brandFields').replaceChildren(label('Enviar logo da empresa',upload),label('Remover logo atual',remove));
   msg('brandStatus','');
   $('saveBrand').onclick=()=>run($('saveBrand'),'brandStatus',async()=>{
     const logo=upload.files[0];
-    state.kit=await api('portal:brand',{colors:colors.map(entry=>entry.control.value),removeLogo:remove.checked,
+    state.kit=await api('portal:brand',{colors:state.kit.colors,removeLogo:remove.checked,
       ...(logo?{type:logo.type,base64:await data64(logo)}:{})});
     dialog.close();
   });
