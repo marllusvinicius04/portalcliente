@@ -1,88 +1,194 @@
-<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Portal MAX</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&amp;family=Barlow+Condensed:wght@400;700&amp;family=Cormorant+Garamond:wght@400;700&amp;family=DM+Sans:wght@400;700&amp;family=Inter:wght@400;700&amp;family=Montserrat:wght@400;700&amp;family=Oswald:wght@400;700&amp;family=Playfair+Display:wght@400;700&amp;family=Poppins:wght@400;700&amp;display=swap"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAX Foto Estúdio</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&amp;family=Barlow+Condensed:wght@400;700&amp;family=Cormorant+Garamond:wght@400;700&amp;family=DM+Sans:wght@400;700&amp;family=Inter:wght@400;700&amp;family=Montserrat:wght@400;700&amp;family=Oswald:wght@400;700&amp;family=Playfair+Display:wght@400;700&amp;family=Poppins:wght@400;700&amp;display=swap">
+
 <link id="maxStyles" rel="stylesheet" href="./style.css">
 </head><body>
-<header class="bar row spread"><div class="brand"><span class="mark">M</span>Portal MAX</div><button id="logout" hidden><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sair</button></header>
-<main id="login" class="shell">
-  <section class="login stack">
-    <h1>Acessar</h1>
-    <form id="loginForm" class="stack">
-      <label id="urlField" class="field">URL da implantação<input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
-      <label class="field">Chave de acesso<input id="key" type="password" autocomplete="current-password" required></label>
-      <label class="checkbox"><input id="remember" type="checkbox"> Manter conectado neste navegador</label>
-      <button id="enter" class="primary">Entrar</button>
-      <p class="status" id="loginStatus" role="status"></p>
+<div id="maxLoading" hidden><div class="loading-card" role="status"><span class="max-spinner" aria-hidden="true"></span><strong id="maxLoadingText">Carregando…</strong></div></div>
+<header id="maxDashboard" class="max-dashboard" hidden>
+  <div class="max-identity"><span class="max-mark">M</span><strong>MAX Foto Estúdio</strong></div>
+  <nav aria-label="Áreas do Estúdio" class="max-tabs">
+    <button id="openPhotos" aria-current="page">Álbuns</button>
+    <button id="openDesigns">Modelos de artes</button>
+    <button id="openCompanies">Empresas e chaves</button>
+    <a href="../portal-max/">Portal MAX</a>
+  </nav>
+  <button id="logout">Sair</button>
+</header>
+<p id="maxMessage" class="max-message" role="status"></p>
+<div id="photoPanel">
+<main id="desk" class="desk">
+  <div id="photoDeskBrand" class="brand desk-brand"><span class="mark">M</span> MAX Foto Estúdio</div>
+  <section id="loginBox" class="sign-in">
+    <h1>Acesso administrativo</h1>
+    <form id="loginForm" class="project-fields">
+      <label class="field">Chave de integração<input type="password" id="key" autocomplete="current-password" required></label>
+      <label class="row"><input type="checkbox" id="rememberLogin"> Manter conectado neste navegador</label>
+      <button class="primary" id="loginButton">Entrar</button>
+      <p id="loginNote" class="project-note" role="status"></p>
     </form>
   </section>
-</main>
-<main id="app" class="shell" hidden>
-  <div class="portal-workspace">
-  <nav class="portal-nav" aria-label="Áreas do Portal MAX">
-    <button id="navAlbums" class="active"><i class="fa-solid fa-images" aria-hidden="true"></i> Álbuns</button>
-    <button id="browseDesigns"><i class="fa-solid fa-store" aria-hidden="true"></i> Modelos</button>
-    <button id="brand"><i class="fa-solid fa-palette" aria-hidden="true"></i> Minha marca</button>
-    <button id="materials" hidden><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Materiais</button>
-  </nav>
-  <div class="portal-content">
-  <header class="portal-hero row spread"><div><h1 id="companyName"></h1><p>Suas fotos, seus modelos e sua marca.</p></div><button id="refresh"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Atualizar</button></header>
-  <p id="appStatus" class="status" role="status"></p>
-  <section id="storeView" hidden><h2 class="store-heading">Loja de modelos</h2><div id="storeResults"></div></section>
-  <section id="albumsView"><h2>Álbuns</h2><div id="albums" class="album-grid"></div><p id="emptyAlbums" hidden>Nenhum álbum publicado por enquanto.</p></section>
-  <section id="materialsView" hidden>
-    <button id="materialsBack">← Álbuns</button>
-    <nav class="row title" aria-label="Outros materiais"><button data-mode="design">Conteúdos</button><button data-mode="image">Imagens</button><button data-mode="document">Documentos</button></nav>
-    <div id="portalItems"></div>
+  <section id="homeBox" hidden>
+    <div class="home-title row spread"><div><h1 id="deskTitle">Empresas</h1><p class="muted">Organize as captações de cada mensalista.</p></div>
+      <div class="row"><button id="backCompanies" hidden>← Empresas</button><button id="reloadHome">Atualizar</button><button class="primary" id="newProject">＋ Novo álbum</button></div>
+    </div>
+    <div class="row home-filters" aria-label="Estado dos ensaios">
+      <button data-project-filter="all" aria-pressed="true">Todos</button>
+      <button data-project-filter="imported" aria-pressed="false">Em edição</button>
+      <button data-project-filter="exported" aria-pressed="false">Publicados</button>
+    </div>
+    <p id="homeNote" class="project-note" role="status"></p>
+    <div id="projects" class="projects"></div>
   </section>
-  <section id="albumView" hidden>
-    <button id="backAlbums">← Álbuns</button><h2 id="albumTitle"></h2>
-    <div class="selection row"><strong id="selectedCount"></strong><button id="downloadSelected"><i class="fa-solid fa-download" aria-hidden="true"></i> Baixar em resolução integral</button>
-    <button id="suggestModels" class="primary">Usar em design</button></div>
-    <p id="albumStatus" class="status" role="status"></p>
-    <div id="photos" class="photo-grid"></div><button id="morePhotos" class="more"><i class="fa-solid fa-images" aria-hidden="true"></i> Carregar mais fotos</button>
-  </section>
-  </div></div>
 </main>
-<div id="portalWait" class="portal-wait" hidden><div class="center-load" role="status">Carregando…</div></div>
-<dialog id="photoDialog" class="wide">
-  <div class="stack"><div class="row spread"><h2 id="photoTitle"></h2><button data-close="photoDialog" aria-label="Fechar">×</button></div>
-    <div class="quality-photo"><div id="photoQuality" class="center-load" hidden>Carregando qualidade da foto…</div><img id="photoLarge" alt="Foto profissional" hidden></div><div class="row"><button id="photoDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Baixar em resolução integral</button>
-    <button id="photoUse" class="primary"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Usar em design</button></div><p class="status" id="photoStatus" role="status"></p>
-  </div>
+<dialog id="createDialog">
+  <form id="createForm" class="project-fields">
+    <div class="row spread"><h2>Novo álbum</h2><button type="button" id="closeCreate" aria-label="Fechar">✕</button></div>
+    <label class="field">Nome do álbum<input type="text" id="projectName" maxlength="100" required></label>
+    <label class="field">Fotos do álbum<input type="file" id="projectFiles" accept="image/*,.jpg,.jpeg,.png,.webp,.avif" multiple required></label>
+    <small>Selecione as fotos juntas. Cada original pode ter até 20 MB.</small>
+    <progress id="createProgress" hidden></progress>
+    <p id="createNote" class="project-note" role="status"></p>
+    <button class="primary" id="createButton">Criar álbum</button>
+  </form>
 </dialog>
-<dialog id="storePreviewDialog" class="wide">
-  <div class="stack"><div class="row spread"><h2 id="storePreviewName"></h2><button data-close="storePreviewDialog" aria-label="Fechar">×</button></div>
-  <canvas id="storePreviewCanvas" aria-label="Prévia do modelo"></canvas><button id="storePreviewUse" class="primary">Usar modelo</button></div>
-</dialog>
-<dialog id="modelDialog" class="drawer">
-  <div class="row spread"><h2>Escolher design</h2><button data-close="modelDialog" aria-label="Fechar">×</button></div>
-  <p id="modelSummary" class="muted"></p><div id="modelPhotos" class="mini-photos"></div><div id="models" class="model-grid"></div>
-</dialog>
-<dialog id="designDialog" class="design-dialog">
-  <div class="editor-bar row spread"><div><h2 id="designTitle"></h2><small id="designFormat"></small></div><div class="row"><button id="changeModel"><i class="fa-solid fa-shuffle" aria-hidden="true"></i> Escolher outro modelo</button><button id="designClose" aria-label="Fechar">×</button></div></div>
-  <div class="design-grid"><div class="design-stage"><div id="designQuality" class="center-load design-quality" hidden>Carregando qualidade das fotos…</div><canvas id="designCanvas" aria-label="Prévia do design"></canvas></div>
-  <aside class="editor-inspector stack"><nav class="editor-tabs row" aria-label="Ferramentas da arte">
-<button type="button" data-editor-tab="designFields" aria-pressed="true"><i class="fa-solid fa-pen-ruler" aria-hidden="true"></i> Editar</button>
-<button type="button" data-editor-tab="cropControls" aria-pressed="false"><i class="fa-solid fa-crop-simple" aria-hidden="true"></i> Fotos</button>
-<button type="button" data-editor-tab="designCaptionPanel" aria-pressed="false" hidden><i class="fa-solid fa-align-left" aria-hidden="true"></i> Legenda</button>
-</nav><div id="cropControls" class="crop-controls stack" hidden></div><div id="designFields" class="stack"></div>
-<section id="designCaptionPanel" class="stack" hidden><p id="designCaption" class="caption"></p><button id="copyDesignCaption" type="button"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar legenda</button></section><label class="field">Tamanho do PNG<select id="designScale"><option value="2" selected>Alta resolução · 2160 px de largura</option><option value="1">Padrão · 1080 px de largura</option></select></label><button id="exportDesign" class="primary"><i class="fa-solid fa-download" aria-hidden="true"></i> Baixar arte PNG</button>
-  <p id="designStatus" class="status" role="status"></p></aside></div>
-</dialog>
-<dialog id="brandDialog">
-  <div class="stack"><div class="row spread"><h2>Minha marca</h2><button data-close="brandDialog" aria-label="Fechar">×</button></div>
-  <div id="brandFields" class="stack"></div><button class="primary" id="saveBrand"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Salvar marca</button>
-  <p id="brandStatus" class="status" role="status"></p></div>
-</dialog>
-<dialog id="previewDialog" class="wide">
-  <div class="stack">
-    <div class="row spread"><h2 id="previewName"></h2><button id="previewClose" type="button" aria-label="Fechar">×</button></div>
-    <div class="preview" style="aspect-ratio:auto;min-height:72px"><img id="large" alt="" style="max-height:62dvh;width:auto;max-width:100%" hidden></div>
-    <p id="previewCaption" class="caption" hidden></p>
-    <div id="previewActions" class="row"></div>
-    <p id="previewStatus" class="status" role="status"></p>
-  </div>
+<dialog id="finishDialog">
+  <form id="finishForm">
+    <div class="row spread"><h2>Excluir álbum</h2><button type="button" id="closeFinish" aria-label="Fechar">✕</button></div>
+    <p id="finishName"></p>
+    <p>O álbum sairá do Estúdio e do Portal MAX. Os originais e as versões publicadas irão para a lixeira do Drive.</p>
+    <p id="finishNote" class="project-note" role="status"></p>
+    <button class="danger" id="finishButton">Excluir álbum</button>
+  </form>
 </dialog>
 
-<script src="./script.js" defer></script>
+<header class="top" id="editorTop" hidden>
+  <div class="brand"><span class="mark">M</span> <span id="currentName">MAX Foto Estúdio</span></div>
+  <button id="homeBack">← Álbuns</button>
+  <span class="sync-label" id="syncState" role="status"></span><button id="retrySave" hidden>Tentar salvar</button>
+  <button id="import">＋ Importar fotos</button>
+  <button id="deliver" class="primary" data-needs-photo>Salvar e publicar no portal</button><button id="proof" data-needs-photo>Galeria para cliente</button>
+  <button id="export" class="primary" data-needs-photo>Exportar fotos</button>
+  <input id="files" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.avif" multiple hidden>
+</header>
+<main class="layout" id="editor" hidden>
+  <aside class="library">
+    <div class="row spread"><h2>Galeria</h2><small id="count">0 fotos</small></div>
+    <div class="list" id="gallery"></div>
+    <p id="galleryEmpty" class="muted" style="margin-top:14px">As fotos importadas aparecem aqui.</p>
+  </aside>
+  <div class="workspace">
+    <div class="toolbar row">
+      <button id="previous" title="Foto anterior" data-needs-photo>←</button>
+      <button id="next" title="Próxima foto" data-needs-photo>→</button>
+      <button id="undo" title="Desfazer (Ctrl+Z)" data-needs-photo>Desfazer</button>
+      <button id="redo" title="Refazer (Ctrl+Shift+Z)" data-needs-photo>Refazer</button>
+      <button id="compare" aria-pressed="false" data-needs-photo>Ver original</button>
+      <select id="zoom" aria-label="Zoom da prévia" data-needs-photo><option value="fit">Ajustar à tela</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select>
+    </div>
+    <div class="stage" id="stage">
+      <div class="empty" id="empty"><span class="mark">＋</span><h1>Abra seu ensaio</h1><p class="muted">Arraste suas fotos para cá ou escolha os arquivos. A edição acontece no seu navegador.</p><button class="primary" id="start">Escolher fotos</button></div>
+      <p id="photoLoading" class="photo-loading busy" hidden>Carregando qualidade da foto…</p>
+      <canvas id="canvas" hidden aria-label="Prévia da foto"></canvas>
+    </div>
+    <div class="status"><small id="status" role="status">Pronto para importar</small></div>
+  </div>
+  <aside class="inspector" id="inspector">
+    <nav class="tabs" aria-label="Painéis de edição">
+      <button id="catalogTab" aria-pressed="true" aria-controls="catalog">Filtros</button>
+      <button id="adjustTab" aria-pressed="false" aria-controls="adjustments">Ajustes e giro</button>
+    </nav>
+    <section id="catalog">
+      <div class="row spread"><h2>Filtros de luz</h2><small id="presetName">Original</small></div>
+      <label class="field">Condição de luz<select id="scene"></select></label>
+      <button id="syncTone" data-needs-photo>Aplicar ajustes a todas</button>
+      <small>Os filtros com referência de marca são interpretações do MAX.</small>
+      <p class="muted" id="presetEmpty">Importe uma foto para comparar os filtros.</p>
+      <div class="presets" id="presets" hidden></div>
+    </section>
+    <div id="adjustments" hidden>
+    <section><h2>Ajustes finos</h2><div id="sliders" style="display:grid;gap:8px"></div></section>
+    <section>
+      <h2>Giro e enquadramento</h2>
+      <label class="field">Aplicar transformação em<select id="scope" data-needs-photo><option value="one">Foto atual</option><option value="all">Todas as fotos</option></select></label>
+      <div class="row"><button id="left" data-needs-photo>↶ 90°</button><button id="right" data-needs-photo>↷ 90°</button><button id="flip" data-needs-photo>Espelhar</button></div>
+      <div class="row"><label for="angle">Ângulo adicional</label><input id="angle" type="number" min="-360" max="360" step="any" value="0" style="width:83px" data-needs-photo><button id="rotate" data-needs-photo>Girar</button></div>
+      <label class="field">Recorte central<select id="crop" data-needs-photo><option value="">Sem recorte</option><option value="1">Quadrado · 1:1</option><option value="0.8">Feed · 4:5</option><option value="0.5625">Stories · 9:16</option><option value="1.7777777778">Paisagem · 16:9</option><option value="1.5">Fotografia · 3:2</option></select></label>
+    </section>
+    <section><h2>Foto atual</h2><button id="reset" data-needs-photo>Restaurar edição</button><button id="remove" data-needs-photo>Remover da galeria</button></section>
+    </div>
+  </aside>
+</main>
+<dialog id="exportDialog">
+  <form id="exportForm">
+    <div class="row spread"><h2>Exportar fotos</h2><button type="button" id="closeExport" aria-label="Fechar">✕</button></div>
+    <label class="field">O que baixar<select id="exportScope"><option value="all">Todas as fotos · ZIP</option><option value="one">Foto atual</option></select></label>
+    <label class="field">Formato<select id="format"><option value="image/jpeg">JPEG</option><option value="image/png">PNG</option><option value="image/webp">WebP</option></select></label>
+    <label class="field" id="qualityField">Qualidade <output id="qualityValue">100%</output><input type="range" id="quality" min="60" max="100" value="100"></label>
+    <small>Sem redução de resolução. Giro e recorte podem alterar as dimensões. A exportação não preserva metadados EXIF.</small>
+    <progress id="progress" hidden></progress><small id="exportNote" role="status"></small>
+    <div class="row"><button id="download" class="primary">Baixar</button><button type="button" id="cancel" hidden>Cancelar exportação</button></div>
+  </form>
+</dialog>
+<dialog id="proofDialog">
+  <form id="proofForm" class="project-fields">
+    <div class="row spread"><h2>Galeria para cliente</h2><button type="button" id="closeProof" aria-label="Fechar">✕</button></div>
+    <label class="field">Título da galeria<input type="text" id="proofTitle" value="Prévia do ensaio" maxlength="100" required></label>
+    <label class="field">Texto da marca d’água<input type="text" id="proofMark" value="MAX FOTO STUDIO • PROVA" maxlength="60" required></label>
+    <small>O HTML inclui uma cópia de cada foto editada, com até 1.600 px no lado maior e marca d’água gravada na imagem.</small>
+    <progress id="proofProgress" hidden></progress><small id="proofNote" role="status"></small>
+    <div class="row"><button class="primary" id="downloadProof">Baixar galeria HTML</button><button type="button" id="cancelProof" hidden>Cancelar</button></div>
+  </form>
+</dialog>
+</div>
+<div id="designPanel" hidden>
+
+
+<main id="design-app" hidden>
+  <div class="bar row spread max-subbar">
+    <nav class="row" id="design-mainNav" aria-label="Área de trabalho">
+      <button id="design-navHome">Materiais</button><button id="design-navBrands" hidden>Empresas</button><button id="design-navTemplates" hidden>Modelos</button><button id="design-navApprovals">Aprovações</button>
+    </nav>
+    <p class="status" id="design-appStatus" role="status"></p>
+  </div>
+  <section id="design-desk" class="shell"></section>
+  <section id="design-studio" hidden>
+    <div class="workbar row spread">
+      <div class="row"><button id="design-backFolder">← Pasta</button><label class="field">Título da arte<input id="design-artTitle" maxlength="120"></label><small id="design-artFormat"></small></div>
+      <div class="row"><button id="design-undo">Desfazer</button><button id="design-redo">Refazer</button><button id="design-downloadArt">Baixar PNG</button><button id="design-saveArt">Salvar</button><button id="design-removeArt" class="danger">Excluir arte</button><button id="design-withdrawModel">Retirar modelo</button><button class="primary" id="design-publishArt">Publicar pasta</button></div>
+    </div>
+    <div class="studio-grid">
+      <aside class="tools stack">
+        <div class="row spread"><h2>Artes da pasta</h2><button class="mini" id="design-newArt">＋</button></div>
+        <div id="design-artList" class="stack"></div>
+        <hr><h2>Galeria de elementos</h2><label class="field">Categoria<select id="design-elementCategory"><option value="">Todos</option><option>Texto</option><option>Formas</option><option>Efeitos</option><option>Imagem</option></select></label>
+        <div id="design-tools" class="tool-grid"></div>
+        <button id="design-addImage">Enviar imagem</button><button id="design-chooseImage">Biblioteca de imagens</button>
+        <div id="design-templateTools" class="stack" hidden><hr><button id="design-personalize" hidden class="primary">Personalizar pré-design</button><small>Marque cada imagem do cliente como Foto substituível. Vincule as cores à paleta e a logo ao espaço Logo da marca.</small></div>
+        <label class="field">Fundo da página<input id="design-pageBackground" type="color"></label>
+        <label class="field">Cor do fundo vinculada<select id="design-pageBrandColor"></select></label>
+        <label id="design-captionField" class="field">Legenda para a empresa<textarea id="design-caption" rows="5" maxlength="6500" placeholder="Aqui na **MARCA** você encontra variedade!"></textarea><small>Use **MARCA** para inserir o nome da empresa automaticamente.</small></label>
+      </aside>
+      <div class="stage-wrap">
+        <div class="stage-tools row spread"><label class="row">Zoom <select id="design-zoom"><option value="fit">Ajustar</option><option value="0.25">25%</option><option value="0.4">40%</option><option value="0.6">60%</option><option value="1">100%</option></select></label><small id="design-studioStatus" class="status" role="status"></small></div>
+        <div class="stage" id="design-stage"><div class="canvas-frame"><canvas id="design-canvas" tabindex="0" aria-label="Área de criação"></canvas><textarea id="design-inlineText" aria-label="Editar texto da arte" hidden></textarea></div></div>
+      </div>
+      <aside class="tools stack">
+        <h2>Propriedades</h2><div id="design-selectionTools" class="stack"></div><div id="design-properties" class="stack"></div>
+        <hr><div class="row spread"><h2>Camadas</h2><button id="design-deleteSelection" class="mini danger" title="Excluir camada (Delete)" aria-label="Excluir camada">×</button><button id="design-clearSelection" class="mini">Limpar seleção</button></div><div id="design-layers" class="stack"></div>
+      </aside>
+    </div>
+  </section>
+</main>
+<dialog id="design-formDialog"><form id="design-dialogForm" class="stack"><div class="row spread"><h2 id="design-dialogTitle"></h2><button type="button" id="design-closeDialog" aria-label="Fechar">×</button></div><div id="design-dialogBody" class="stack"></div><p id="design-dialogStatus" role="status" class="status"></p><div id="design-dialogActions" class="row"></div></form></dialog>
+<input type="file" id="design-editorImage" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" hidden>
+</div>
+
+<dialog id="publishProgress" class="publish-progress">
+<div class="publish-progress-content"><span id="publishIndicator" class="max-spinner" aria-hidden="true"></span><strong id="publishTitle">Publicando no Portal</strong><progress id="publishMeter" max="1" value="0"></progress><p id="publishCount" role="status"></p><button id="publishDismiss" type="button" hidden>Fechar</button></div>
+</dialog><script src="./script.js" defer></script>
 </body></html>
