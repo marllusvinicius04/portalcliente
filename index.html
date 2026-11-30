@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="https://i.ibb.co/SXYPwd1r/CRACH-S-DA-MAX-5.png"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&amp;family=Barlow+Condensed:wght@400;700&amp;family=Cormorant+Garamond:wght@400;700&amp;family=DM+Sans:wght@400;700&amp;family=Inter:wght@400;700&amp;family=Montserrat:wght@400;700&amp;family=Oswald:wght@400;700&amp;family=Playfair+Display:wght@400;700&amp;family=Poppins:wght@400;700&amp;display=swap"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 <link id="maxStyles" rel="stylesheet" href="./style.css">
 </head><body>
-<header class="bar row spread"><div class="brand"><img class="max-brand-logo" src="https://i.ibb.co/hPnpSXn/CRACH-S-DA-MAX-4-2.png" alt="MAX ALBUM" decoding="async"></div><button id="logout" hidden><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sair</button></header>
+<header class="bar row spread"><div class="brand"><img class="max-brand-logo" src="./max-logo.png" onerror="this.onerror=null;this.src='./max-logo.svg'" alt="MAX ALBUM" decoding="async"></div><button id="logout" hidden><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sair</button></header>
 <main id="login" class="shell">
   <section class="login stack">
     <h1>Entre no seu espaço criativo</h1>
@@ -34,7 +34,7 @@
   <div class="portal-content">
   <header class="portal-hero row spread"><div><h1 id="companyName"></h1><p>Seu acervo de fotos e artes, em um só lugar.</p></div><button id="refresh"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Atualizar</button></header>
   <p id="appStatus" class="status" role="status"></p>
-  <section id="storeView" hidden><h2 class="store-heading">Galeria de designs</h2><div id="storeResults"></div></section>
+  <section id="storeView" hidden><div class="max-promo"><h2 class="store-heading">Arte pronta para ganhar a sua cara</h2><p>Escolha um modelo feito para a sua empresa, aplique sua foto e baixe o conteúdo personalizado.</p></div><div id="storeResults"></div></section>
   <section id="albumsView"><h2>Seus álbuns</h2><div id="albums" class="album-grid"></div><p id="emptyAlbums" hidden>Nenhum álbum publicado por enquanto.</p></section>
   <section id="materialsView" hidden>
     <button id="materialsBack">← Álbuns</button>
@@ -48,9 +48,17 @@
     <p id="albumStatus" class="status" role="status"></p>
     <div id="photos" class="photo-grid"></div><button id="morePhotos" class="more"><i class="fa-solid fa-images" aria-hidden="true"></i> Carregar mais fotos</button>
   </section>
+  <aside class="max-promo max-promo-footer"><strong>Fotos profissionais. Conteúdo que vende.</strong><p>Transforme as fotos da sua empresa em artes prontas para publicar com o MAX ALBUM.</p></aside>
   </div></div>
 </main>
 <div id="portalWait" class="portal-wait" hidden><div class="center-load" role="status">Carregando…</div></div>
+<dialog id="downloadOptions">
+  <div class="stack"><div class="row spread"><h2>Como quer baixar suas fotos?</h2><button id="downloadClose" type="button" aria-label="Fechar">×</button></div>
+  <p id="downloadSummary" class="muted"></p>
+  <button id="downloadMass" class="primary" type="button">Baixar em massa · arquivos separados</button>
+  <button id="downloadZip" type="button">Baixar tudo em um ZIP</button>
+  <p id="downloadStatus" class="status" role="status"></p></div>
+</dialog>
 <dialog id="photoDialog" class="wide">
   <div class="stack"><div class="row spread"><h2 id="photoTitle"></h2><button data-close="photoDialog" aria-label="Fechar">×</button></div>
     <div class="quality-photo"><div id="photoQuality" class="center-load" hidden>Carregando qualidade da foto…</div><img id="photoLarge" alt="Foto profissional" hidden></div><div class="row"><button id="photoDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Baixar em resolução integral</button>
@@ -63,7 +71,7 @@
 </dialog>
 <dialog id="modelDialog" class="drawer">
   <div class="row spread"><h2>Escolher design</h2><button data-close="modelDialog" aria-label="Fechar">×</button></div>
-  <p id="modelSummary" class="muted"></p><div id="modelPhotos" class="mini-photos"></div><div id="models" class="model-grid"></div>
+  <p class="model-intro">Modelos inteligentes para criar em minutos. Escolha um design, encaixe suas fotos e dê o toque da sua marca.</p><p id="modelSummary" class="muted"></p><div id="modelPhotos" class="mini-photos"></div><div id="models" class="model-grid"></div>
 </dialog>
 <dialog id="designDialog" class="design-dialog">
   <div class="editor-bar row spread"><div><h2 id="designTitle"></h2><small id="designFormat"></small></div><div class="row"><button id="changeModel"><i class="fa-solid fa-shuffle" aria-hidden="true"></i> Escolher outro modelo</button><button id="designClose" aria-label="Fechar">×</button></div></div>
